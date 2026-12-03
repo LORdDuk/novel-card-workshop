@@ -1,0 +1,359 @@
+import { REFERENCE_TABOO_PRESET } from '../core/schema.js';
+import { escapeHtml } from '../utils/dom.js';
+
+let activeKeyHandler = null;
+let lastFocusedBeforeModal = null;
+
+export function closeModal() {
+  const backdrop = document.getElementById('modal-backdrop');
+  backdrop.classList.add('hidden');
+  if (activeKeyHandler) {
+    document.removeEventListener('keydown', activeKeyHandler);
+    activeKeyHandler = null;
+  }
+  if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+    lastFocusedBeforeModal.focus();
+  }
+  lastFocusedBeforeModal = null;
+}
+
+export function setupModalShell(titleText) {
+  lastFocusedBeforeModal = document.activeElement;
+  const backdrop = document.getElementById('modal-backdrop');
+  const titleEl = document.getElementById('modal-title');
+  const bodyEl = document.getElementById('modal-body');
+  const footEl = document.getElementById('modal-foot');
+
+  titleEl.textContent = titleText;
+  backdrop.classList.remove('hidden');
+  document.getElementById('modal-close').onclick = closeModal;
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) closeModal();
+  };
+
+  if (activeKeyHandler) document.removeEventListener('keydown', activeKeyHandler);
+  activeKeyHandler = (e) => {
+    if (e.key === 'Escape') closeModal();
+  };
+  document.addEventListener('keydown', activeKeyHandler);
+
+  return { bodyEl, footEl, closeModal };
+}
+
+export function openSyncModal({
+  demoMode,
+  liveNotionMode,
+  isLocalProject = false,
+  projectTitle = '',
+  patch,
+  onSyncRemoteOrPatch,
+  onDownloadPatch,
+  onExportProject = null,
+  onCopySummary,
+  onDiscardDraft
+}) {
+  const { bodyEl, footEl } = setupModalShell('变更 Diff 与同步审阅');
+  const { created, updated, deleted, totalChanges } = patch.operations;
+
+  const statusHtml = demoMode
+    ? `<div class="inline-alert"><strong>示例沙盒模式：</strong>此处仅预览内存中的变更清单，不会覆盖或写入真实项目与 <span translate="no">Notion</span>。</div>`
+    : isLocalProject
+      ? `<div class="page-desc" style="font-size:13px;">当前为独立本地书目（${escapeHtml(
+          projectTitle || '本地书目'
+        )}）—— 改动已自动保存在浏览器本地，不会推送到主项目的 <span translate="no">Notion</span> 数据库；可导出整本 JSON 备份或下载补丁。</div>`
+      : `<div class="page-desc" style="font-size:13px;">${
+          liveNotionMode
+            ? '已连接 Notion API —— 确认后将增量创建、更新或归档到 Notion 7 个数据库。'
+            : '当前为本地快照模式 —— 可保存或下载 sync-patch.json 补丁供离线审阅。'
+        }</div>`;
+
+  let diffHtml = '';
+  if (totalChanges === 0) {
+    diffHtml = `
+      <div style="padding:20px 0;color:var(--ink-muted);font-size:14px;">
+        暂无未同步变更，本地卡片与当前基线完全一致。
+      </div>
+    `;
+  } else {
+    const rows = [];
+    for (const c of created) {
+      rows.push(`
+        <div class="diff-row">
+          <div class="diff-row-head">
+            <span class="diff-op">+</span>
+            <span>[${escapeHtml(c.typeName)}] ${escapeHtml(c.title)}</span>
+            <span class="hairline-right-tag" style="margin-left:auto;">新增</span>
+          </div>
+        </div>
+      `);
+    }
+    for (const u of updated) {
+      rows.push(`
+        <div class="diff-row">
+          <div class="diff-row-head">
+            <span class="diff-op">~</span>
+            <span>[${escapeHtml(u.typeName)}] ${escapeHtml(u.title)}</span>
+            <span class="hairline-right-tag" style="margin-left:auto;">修改</span>
+          </div>
+          ${u.changes
+            .map(
+              (ch) => `
+            <div class="diff-change">
+              ${escapeHtml(ch.label)}：
+              <span style="text-decoration:line-through;">${escapeHtml(JSON.stringify(ch.from))}</span>
+              →
+              <strong style="color:var(--ink);font-weight:500;">${escapeHtml(JSON.stringify(ch.to))}</strong>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+      `);
+    }
+    for (const d of deleted) {
+      rows.push(`
+        <div class="diff-row">
+          <div class="diff-row-head">
+            <span class="diff-op">-</span>
+            <span>[${escapeHtml(d.typeName)}] ${escapeHtml(d.title)}</span>
+            <span class="hairline-right-tag" style="margin-left:auto;">移除</span>
+          </div>
+        </div>
+      `);
+    }
+    diffHtml = `<div class="diff-list">${rows.join('')}</div>`;
+  }
+
+  bodyEl.innerHTML = `
+    ${statusHtml}
+    ${diffHtml}
+    <div id="sync-discard-confirm" class="inline-alert hidden">
+      <span>确定放弃本地未同步的改动并恢复到当前基线吗？</span>
+      <span style="display:inline-flex;gap:8px;margin-left:10px;">
+        <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-discard">确认放弃</button>
+        <button type="button" class="btn btn-sm" id="btn-cancel-discard">保留</button>
+      </span>
+    </div>
+  `;
+
+  footEl.innerHTML = `
+    <div style="display:flex;gap:8px;">
+      ${totalChanges > 0 ? '<button type="button" class="btn btn-sm btn-danger" id="btn-discard-draft">丢弃改动</button>' : ''}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${!demoMode && typeof onExportProject === 'function' ? '<button type="button" class="btn btn-sm" id="btn-export-local-book">导出整本 JSON 备份</button>' : ''}
+      ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-copy-summary">复制摘要</button>' : ''}
+      ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-download-patch">下载补丁</button>' : ''}
+      ${
+        !demoMode && !isLocalProject && totalChanges > 0
+          ? `<button type="button" class="btn btn-sm btn-primary" id="btn-confirm-sync">${
+              liveNotionMode ? '推送到 Notion' : '保存 sync-patch.json'
+            }</button>`
+          : ''
+      }
+      <button type="button" class="btn btn-sm" id="btn-close-sync">关闭</button>
+    </div>
+  `;
+
+  document.getElementById('btn-close-sync').onclick = closeModal;
+  document.getElementById('btn-close-sync').focus();
+  document.getElementById('btn-export-local-book')?.addEventListener('click', () => onExportProject?.());
+  document.getElementById('btn-download-patch')?.addEventListener('click', () => onDownloadPatch(patch));
+  document.getElementById('btn-copy-summary')?.addEventListener('click', () => onCopySummary(patch));
+
+  document.getElementById('btn-discard-draft')?.addEventListener('click', () => {
+    document.getElementById('sync-discard-confirm')?.classList.remove('hidden');
+  });
+  document.getElementById('btn-cancel-discard')?.addEventListener('click', () => {
+    document.getElementById('sync-discard-confirm')?.classList.add('hidden');
+  });
+  document.getElementById('btn-confirm-discard')?.addEventListener('click', () => {
+    onDiscardDraft();
+    closeModal();
+  });
+
+  document.getElementById('btn-confirm-sync')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '同步中…';
+    const ok = await onSyncRemoteOrPatch(patch);
+    if (ok) closeModal();
+    else {
+      btn.disabled = false;
+      btn.textContent = liveNotionMode ? '推送到 Notion' : '保存 sync-patch.json';
+    }
+  });
+}
+
+export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary }) {
+  const { bodyEl, footEl } = setupModalShell('词典与规则');
+  const toLines = (arr) => (Array.isArray(arr) ? arr.join('\n') : '');
+
+  bodyEl.innerHTML = `
+    <p class="page-desc" style="font-size:13px;">
+      自由维护属于新作的书名与案头印章、界域、卷次、世界线，以及创作时不想误用的避用词清单（每行一条，留空即不启用）。
+    </p>
+    <div class="form-field">
+      <label for="dict-project-title">工作台书名（侧栏印章自动取首字）</label>
+      <input
+        id="dict-project-title"
+        type="text"
+        class="input-control"
+        autocomplete="off"
+        placeholder="例如：《星海孤舟》…"
+        value="${escapeHtml(projectTitle || '')}"
+      />
+    </div>
+    <div class="form-field">
+      <label for="dict-realms">世界 / 界域选项（每行一个）</label>
+      <textarea id="dict-realms" class="textarea-control" placeholder="例如：&#10;表世界&#10;里世界…">${escapeHtml(toLines(dictionary.realms))}</textarea>
+    </div>
+    <div class="form-field">
+      <label for="dict-volumes">卷次列表（每行一个）</label>
+      <textarea id="dict-volumes" class="textarea-control" placeholder="例如：&#10;第一卷&#10;第二卷…">${escapeHtml(toLines(dictionary.volumes))}</textarea>
+    </div>
+    <div class="form-field">
+      <label for="dict-tracks">世界线标签（每行一个）</label>
+      <textarea id="dict-tracks" class="textarea-control" placeholder="例如：&#10;主线&#10;回忆线…">${escapeHtml(toLines(dictionary.worldTracks))}</textarea>
+    </div>
+    <div class="form-field">
+      <label for="dict-taboo">
+        <span>避用词提醒清单（每行一个）</span>
+        <button type="button" class="text-link-btn is-sm" id="btn-load-preset-taboo">填入参考“去数值套词”</button>
+      </label>
+      <textarea id="dict-taboo" class="textarea-control" placeholder="留空则不做词表检查…">${escapeHtml(toLines(dictionary.tabooWords))}</textarea>
+    </div>
+  `;
+
+  footEl.innerHTML = `
+    <div></div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-sm" id="btn-cancel-dict">取消</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-save-dict">保存设置</button>
+    </div>
+  `;
+
+  document.getElementById('dict-project-title')?.focus();
+
+  document.getElementById('btn-load-preset-taboo').onclick = () => {
+    const el = document.getElementById('dict-taboo');
+    const existing = el.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const merged = Array.from(new Set([...existing, ...REFERENCE_TABOO_PRESET]));
+    el.value = merged.join('\n');
+  };
+
+  const parseLines = (id) =>
+    Array.from(
+      new Set(
+        (document.getElementById(id)?.value || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      )
+    );
+
+  document.getElementById('btn-cancel-dict').onclick = closeModal;
+  document.getElementById('btn-save-dict').onclick = () => {
+    const nextTitle = (document.getElementById('dict-project-title')?.value || '').trim();
+    onSaveDictionary(
+      {
+        realms: parseLines('dict-realms'),
+        volumes: parseLines('dict-volumes'),
+        worldTracks: parseLines('dict-tracks'),
+        tabooWords: parseLines('dict-taboo')
+      },
+      nextTitle
+    );
+    closeModal();
+  };
+}
+
+export function openProjectModal({ mode = 'create', project = null, onSubmit }) {
+  const isEdit = mode === 'edit' && Boolean(project);
+  const { bodyEl, footEl } = setupModalShell(isEdit ? '编辑项目信息' : '新建小说项目');
+
+  bodyEl.innerHTML = `
+    <p class="page-desc" style="font-size:13px;">
+      ${
+        isEdit
+          ? '调整这本书的案头名称、单字印章或一句话题材备注（不会影响已写好的卡片数据）。'
+          : '新项目将从 0 张卡片的纯净空库开始，人物、势力、节拍与词典均与其他书目完全隔离。'
+      }
+    </p>
+    <form id="proj-modal-form" class="form-stack">
+      <div class="form-field">
+        <label for="proj-input-title">书名 / 项目名称</label>
+        <input
+          id="proj-input-title"
+          type="text"
+          class="input-control"
+          autocomplete="off"
+          placeholder="例如：《沧海拾遗》…"
+          value="${escapeHtml(project?.title || '')}"
+          required
+        />
+      </div>
+      <div class="form-field">
+        <label for="proj-input-seal">案头印章单字（选填）</label>
+        <input
+          id="proj-input-seal"
+          type="text"
+          class="input-control"
+          maxlength="2"
+          autocomplete="off"
+          placeholder="留空则自动取书名首字…"
+          value="${escapeHtml(project?.seal || '')}"
+        />
+      </div>
+      <div class="form-field">
+        <label for="proj-input-subtitle">题材 / 一句话备注（选填）</label>
+        <input
+          id="proj-input-subtitle"
+          type="text"
+          class="input-control"
+          autocomplete="off"
+          placeholder="如：古风悬疑 · 双线群像…"
+          value="${escapeHtml(project?.subtitle || '')}"
+        />
+      </div>
+      <div id="proj-form-error" class="inline-alert hidden" aria-live="polite"></div>
+    </form>
+  `;
+
+  footEl.innerHTML = `
+    <div></div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-sm" id="btn-cancel-proj">取消</button>
+      <button type="submit" form="proj-modal-form" class="btn btn-sm btn-primary" id="btn-save-proj">
+        ${isEdit ? '保存修改' : '创建并进入'}
+      </button>
+    </div>
+  `;
+
+  const titleInput = document.getElementById('proj-input-title');
+  const sealInput = document.getElementById('proj-input-seal');
+  const subtitleInput = document.getElementById('proj-input-subtitle');
+  const errEl = document.getElementById('proj-form-error');
+
+  titleInput?.focus();
+  document.getElementById('btn-cancel-proj').onclick = closeModal;
+
+  document.getElementById('proj-modal-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = (titleInput?.value || '').trim();
+    const seal = (sealInput?.value || '').trim().slice(0, 2);
+    const subtitle = (subtitleInput?.value || '').trim();
+
+    if (!title) {
+      if (errEl) {
+        errEl.textContent = '请输入书名或项目名称';
+        errEl.classList.remove('hidden');
+      }
+      titleInput?.focus();
+      return;
+    }
+
+    onSubmit?.({ title, seal, subtitle });
+    closeModal();
+  });
+}

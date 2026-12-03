@@ -1,0 +1,192 @@
+/**
+ * 本地预览与静态托管 Node.js 24 服务器（零外部依赖，默认监听 127.0.0.1:4173）
+ */
+
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { handleApiRequest } from './lib/router.mjs';
+import { createEmptySnapshot } from './lib/schema.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const SNAPSHOT_PATH = path.join(__dirname, 'data', 'notion-snapshot.json');
+const PATCHES_DIR = path.join(__dirname, 'data', 'sync-patches');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon'
+};
+
+async function loadDotEnvLocal() {
+  const envPath = path.join(__dirname, '.env.local');
+  const loaded = {};
+  try {
+    const raw = await fs.readFile(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) continue;
+      const key = trimmed.slice(0, eq).trim();
+      let val = trimmed.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      loaded[key] = val;
+    }
+  } catch {
+    // .env.local 可选，不存在时忽略
+  }
+  return { ...loaded, ...process.env };
+}
+
+async function readLocalSnapshot() {
+  try {
+    const raw = await fs.readFile(SNAPSHOT_PATH, 'utf8');
+    return JSON.parse(raw);
+  } catch {
+    return createEmptySnapshot();
+  }
+}
+
+async function saveLocalPatch(patch) {
+  await fs.mkdir(PATCHES_DIR, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `patch-${stamp}.json`;
+  const target = path.join(PATCHES_DIR, filename);
+  await fs.writeFile(target, JSON.stringify(patch, null, 2), 'utf8');
+  return `data/sync-patches/${filename}`;
+}
+
+async function toWebRequest(req, host) {
+  const origin = `http://${host}`;
+  const url = new URL(req.url || '/', origin);
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (Array.isArray(v)) {
+      v.forEach((item) => headers.append(k, item));
+    } else if (v !== undefined) {
+      headers.set(k, v);
+    }
+  }
+
+  let body;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const chunks = [];
+    for await (const chunk of req) {
+      chunks.push(chunk);
+    }
+    body = Buffer.concat(chunks);
+  }
+
+  return new Request(url.toString(), {
+    method: req.method,
+    headers,
+    body
+  });
+}
+
+async function sendWebResponse(res, webRes) {
+  res.statusCode = webRes.status;
+  for (const [k, v] of webRes.headers.entries()) {
+    if (k.toLowerCase() === 'set-cookie') continue;
+    res.setHeader(k, v);
+  }
+  if (typeof webRes.headers.getSetCookie === 'function') {
+    const cookies = webRes.headers.getSetCookie();
+    if (cookies.length > 0) res.setHeader('Set-Cookie', cookies);
+  } else if (webRes.headers.has('set-cookie')) {
+    res.setHeader('Set-Cookie', webRes.headers.get('set-cookie'));
+  }
+
+  const buf = Buffer.from(await webRes.arrayBuffer());
+  res.end(buf);
+}
+
+async function serveStatic(reqUrl, res) {
+  let pathname = '/';
+  try {
+    pathname = decodeURIComponent(new URL(reqUrl, 'http://127.0.0.1').pathname);
+  } catch {
+    res.statusCode = 400;
+    res.end('Bad Request');
+    return;
+  }
+
+  if (pathname === '/') pathname = '/index.html';
+  const rel = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '').replace(/^[/\\]+/, '');
+  const fullPath = path.resolve(PUBLIC_DIR, rel);
+
+  if (!fullPath.startsWith(PUBLIC_DIR)) {
+    res.statusCode = 403;
+    res.end('Forbidden');
+    return;
+  }
+
+  try {
+    const stat = await fs.stat(fullPath);
+    if (stat.isDirectory()) {
+      const indexFile = path.join(fullPath, 'index.html');
+      const content = await fs.readFile(indexFile);
+      res.setHeader('Content-Type', MIME_TYPES['.html']);
+      res.end(content);
+      return;
+    }
+    const ext = path.extname(fullPath).toLowerCase();
+    const content = await fs.readFile(fullPath);
+    res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.end(content);
+  } catch {
+    res.statusCode = 404;
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.end('Not Found');
+  }
+}
+
+export async function createWorkshopServer(customEnv = null) {
+  const env = customEnv || (await loadDotEnvLocal());
+
+  return http.createServer(async (req, res) => {
+    const host = req.headers.host || '127.0.0.1';
+    const urlObj = new URL(req.url || '/', `http://${host}`);
+
+    if (urlObj.pathname.startsWith('/api/') || urlObj.pathname === '/api') {
+      try {
+        const webReq = await toWebRequest(req, host);
+        const webRes = await handleApiRequest(webReq, env, {
+          readLocalSnapshot,
+          saveLocalPatch
+        });
+        await sendWebResponse(res, webRes);
+      } catch (err) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ error: err.message || 'Internal Server Error' }));
+      }
+      return;
+    }
+
+    await serveStatic(req.url || '/', res);
+  });
+}
+
+const isEntry = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntry) {
+  const port = Number(process.env.PORT) || 4173;
+  const host = process.env.HOST || '127.0.0.1';
+  const server = await createWorkshopServer();
+  server.listen(port, host, () => {
+    console.log(`\n🎴 卡片工坊已就绪：`);
+    console.log(`   - 纯净空库：http://${host}:${port}/`);
+    console.log(`   - 演示沙盒：http://${host}:${port}/?demo=1\n`);
+  });
+}

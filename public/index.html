@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#FAF9F6" />
+    <title>卡片工坊 — 小说元素设计与双轨排章台</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="./styles/workshop.css" />
+  </head>
+  <body>
+    <a href="#workspace-main" class="skip-link">跳至主工作区</a>
+
+    <!-- 登录与 Fail-Closed 保护遮罩 -->
+    <div id="auth-screen" class="auth-screen hidden">
+      <div class="auth-box" role="dialog" aria-modal="true" aria-labelledby="auth-heading">
+        <div class="brand-lockup">
+          <div class="brand-seal" aria-hidden="true">坊</div>
+          <div class="brand-text">
+            <h1 id="auth-heading" class="brand-title">卡片工坊</h1>
+            <div class="brand-subtitle">私人小说设定与 <span translate="no">Notion</span> 权威源同步台</div>
+          </div>
+        </div>
+        <p id="auth-message" class="auth-desc"></p>
+        <form id="auth-form" class="form-stack">
+          <div class="form-field">
+            <label for="auth-password">访问口令</label>
+            <input
+              id="auth-password"
+              name="password"
+              class="input-control"
+              type="password"
+              autocomplete="current-password"
+              spellcheck="false"
+              placeholder="请输入 WORKSHOP_PASSWORD…"
+              required
+            />
+          </div>
+          <button class="btn btn-primary btn-full" type="submit">解锁进入工坊</button>
+        </form>
+        <div id="auth-error" class="inline-alert hidden" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <!-- 移动端顶栏 -->
+    <header class="mobile-bar">
+      <button
+        type="button"
+        class="btn btn-icon"
+        id="btn-mobile-menu"
+        aria-label="打开导航菜单"
+        aria-controls="app-sidebar"
+        aria-expanded="false"
+      >
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+          <path d="M3 5h12M3 9h12M3 13h12" />
+        </svg>
+      </button>
+      <div class="mobile-brand" id="mobile-title">卡片工坊</div>
+      <button type="button" class="btn btn-primary btn-sm" id="btn-mobile-new">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <path d="M7 2v10M2 7h10" />
+        </svg>
+        <span>新建</span>
+      </button>
+    </header>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <aside class="sidebar" id="app-sidebar" aria-label="工坊导航">
+        <div class="sidebar-top">
+          <div class="project-switcher-wrap">
+            <button
+              type="button"
+              class="brand-lockup brand-home-btn"
+              id="btn-project-switcher"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="project-switcher-popover"
+              aria-label="切换或管理项目"
+            >
+              <div class="brand-seal" id="brand-seal" aria-hidden="true">书</div>
+              <div class="brand-text">
+                <div class="brand-title" id="project-title">《未命名新作》</div>
+                <div class="brand-subtitle" id="brand-subtitle">卡片工坊</div>
+              </div>
+              <svg class="switcher-caret" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 4.5l3 3 3-3" />
+              </svg>
+            </button>
+            <div
+              id="project-switcher-popover"
+              class="project-popover hidden"
+              role="menu"
+              aria-label="快速切换项目"
+            ></div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-icon btn-ghost sidebar-close-btn"
+            id="btn-mobile-close"
+            aria-label="关闭导航菜单"
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+
+        <nav class="sidebar-group" aria-label="工作台">
+          <div class="sidebar-list">
+            <button type="button" class="nav-item" id="nav-overview" data-view="overview">总览</button>
+            <button type="button" class="nav-item" id="nav-projects" data-view="projects">全部项目</button>
+          </div>
+        </nav>
+
+        <nav class="sidebar-group" aria-label="卡片类型">
+          <div class="sidebar-label">卡片</div>
+          <div id="sidebar-decks" class="sidebar-list"></div>
+        </nav>
+
+        <nav class="sidebar-group" aria-label="视图">
+          <div class="sidebar-label">视图</div>
+          <div id="sidebar-views" class="sidebar-list">
+            <button type="button" class="nav-item" data-view="beats">双轨排章板</button>
+            <button type="button" class="nav-item" data-view="matrix">势力×阵营矩阵</button>
+            <button type="button" class="nav-item" data-view="graph">关系图谱</button>
+            <button type="button" class="nav-item" data-view="radar">伏笔雷达</button>
+          </div>
+        </nav>
+
+        <div class="sidebar-foot">
+          <button
+            type="button"
+            class="foot-action hidden"
+            id="btn-toggle-demo"
+            aria-pressed="false"
+            title="零污染切换：开启后仅在内存中加载示例数据，绝不写入真实项目"
+          >
+            <span id="demo-action-label">演示沙盒</span>
+          </button>
+          <button type="button" class="foot-action" id="btn-settings">词典与规则</button>
+          <button type="button" class="foot-action foot-action-split" id="btn-appearance">
+            <span>外观与字体</span>
+            <span class="foot-meta" id="appearance-summary-label">生宣朱砂</span>
+          </button>
+          <button type="button" class="foot-action foot-action-split" id="btn-sync">
+            <span>同步</span>
+            <span class="diff-count hidden tabular-nums" id="diff-badge">0</span>
+          </button>
+          <button type="button" class="foot-action hidden" id="btn-logout">退出</button>
+          <div class="mode-caption" id="mode-label">初始化中…</div>
+        </div>
+      </aside>
+
+      <main id="workspace-main" class="workspace-main" tabindex="-1">
+        <div class="workspace-inner" id="workspace-inner"></div>
+      </main>
+    </div>
+
+    <!-- 同步 Diff 弹窗与词典弹窗（共用 modal 容器） -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="panel-head">
+          <h2 id="modal-title" class="panel-title">对话框</h2>
+          <button type="button" class="btn btn-icon btn-ghost" id="modal-close" aria-label="关闭对话框">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+        <div id="modal-body" class="panel-body"></div>
+        <div id="modal-foot" class="panel-foot"></div>
+      </div>
+    </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

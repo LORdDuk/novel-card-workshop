@@ -1,0 +1,23 @@
+{
+  "name": "novel-card-workshop",
+  "version": "1.0.0",
+  "description": "Novel Card Workshop — 零外部依赖的纸墨极简小说设定与双轨排章卡片工坊（多书隔离 / 分层关系图谱 / 9 款主题与 6 套文学字体 / 可选 Notion 同步）",
+  "license": "MIT",
+  "repository": "https://github.com/LORdDuk/novel-card-workshop",
+  "keywords": [
+    "novel",
+    "worldbuilding",
+    "writing-tool",
+    "notion",
+    "card-workshop",
+    "zero-dependency"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
