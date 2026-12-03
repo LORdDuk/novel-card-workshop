@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Release-v1.1.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.1.0" /></a>
 </p>
 
 <p>
@@ -104,8 +104,9 @@
 ## 数据同步与安全（可选 Notion）
 
 - **纯本地离线创作**：无需配置任何环境变量，浏览器自动保存所有卡片、草稿与书目设置，支持导出 Field-level Diff 变更清单与补丁包。
-- **可选 Notion 云端权威源**：配置 `NOTION_TOKEN` 与 7 个数据库 ID 即可直接双向同步卡片元信息与正文 Markdown。
-- **Fail-Closed 安全守卫**：一旦部署到公网域名或启用 `NOTION_TOKEN`，强制要求配置 `WORKSHOP_PASSWORD`（使用 Web Crypto HMAC-SHA256 Cookie 鉴权；若漏配口令接口将自动 `503` 锁定，防止未授权读取）。
+- **页面内手动连接 Notion**：在侧栏左下角打开「**账户与集成 → 连接 Notion**」，输入 Integration Token 并粘贴 7 个数据库 ID 或完整 Notion 链接（自动提取 UUID），可逐库实时「测试连接」检查授权状态并保存启用；密钥经 `AES-256-GCM` 加密持久化，接口绝不向前端回传明文 Token。
+- **页面内修改登录口令**：可在「**账户与集成 → 账户与口令**」随时更改访问口令或一键随机生成 20 位强口令；口令通过 `PBKDF2-SHA256` 单向哈希保存，改密后自动轮换会话纪元并失效其它设备上的旧 Cookie，同时保持当前浏览器免重登续签。
+- **Fail-Closed 安全守卫**：一旦部署到公网域名或启用 `NOTION_TOKEN`，强制要求配置访问口令（使用 Web Crypto HMAC-SHA256 Cookie 鉴权；若漏配口令接口将自动 `503` 锁定，防止未授权读取）。
 
 ---
 
@@ -122,7 +123,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v1.0.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v1.1.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -147,9 +148,10 @@ npm test
 
 | 运行环境 | 适配文件 | 说明 |
 | :--- | :--- | :--- |
-| **本地桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认监听 `127.0.0.1:4173` |
+| **本地桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认监听 `127.0.0.1:4173`（支持本地持久化配置） |
+| **Cloudflare Workers（推荐）** | [`worker.mjs`](./worker.mjs) · [`wrangler.jsonc`](./wrangler.jsonc) | Static Assets 静态资产 + API Worker + `WORKSHOP_KV` 持久化 |
+| **Cloudflare Pages** | [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js) | 输出目录 `public`，自动挂载 `/api/*`（建议绑定 KV `WORKSHOP_KV`） |
 | **Vercel** | [`vercel.json`](./vercel.json) · [`api/[...route].mjs`](./api/%5B...route%5D.mjs) | 静态目录 `public`，无 Build Command |
-| **Cloudflare Pages** | [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js) | 输出目录 `public`，自动挂载 `/api/*` |
 | **Netlify** | [`netlify.toml`](./netlify.toml) · [`netlify/functions/api.mjs`](./netlify/functions/api.mjs) | 发布目录 `public`，零构建即部署 |
 
 ---

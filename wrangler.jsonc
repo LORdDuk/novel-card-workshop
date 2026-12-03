@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "novel-card-workshop",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/api"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true
+    }
+  }
+  // 如需在页面内永久保存「连接 Notion」与「自定义访问口令」，请绑定一个 KV Namespace：
+  // "kv_namespaces": [
+  //   { "binding": "WORKSHOP_KV", "id": "<YOUR_KV_NAMESPACE_ID>" }
+  // ]
+}

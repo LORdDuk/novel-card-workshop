@@ -13,6 +13,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SNAPSHOT_PATH = path.join(__dirname, 'data', 'notion-snapshot.json');
 const PATCHES_DIR = path.join(__dirname, 'data', 'sync-patches');
+const LOCAL_CONFIG_PATH = path.join(__dirname, 'data', '.workshop-config.local.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -64,6 +65,23 @@ async function saveLocalPatch(patch) {
   const target = path.join(PATCHES_DIR, filename);
   await fs.writeFile(target, JSON.stringify(patch, null, 2), 'utf8');
   return `data/sync-patches/${filename}`;
+}
+
+function createLocalRuntimeConfigStore() {
+  return {
+    async get() {
+      try {
+        const raw = await fs.readFile(LOCAL_CONFIG_PATH, 'utf8');
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    },
+    async put(config) {
+      await fs.mkdir(path.dirname(LOCAL_CONFIG_PATH), { recursive: true });
+      await fs.writeFile(LOCAL_CONFIG_PATH, JSON.stringify(config, null, 2), 'utf8');
+    }
+  };
 }
 
 async function toWebRequest(req, host) {
@@ -154,6 +172,7 @@ async function serveStatic(reqUrl, res) {
 
 export async function createWorkshopServer(customEnv = null) {
   const env = customEnv || (await loadDotEnvLocal());
+  const runtimeConfigStore = createLocalRuntimeConfigStore();
 
   return http.createServer(async (req, res) => {
     const host = req.headers.host || '127.0.0.1';
@@ -164,7 +183,8 @@ export async function createWorkshopServer(customEnv = null) {
         const webReq = await toWebRequest(req, host);
         const webRes = await handleApiRequest(webReq, env, {
           readLocalSnapshot,
-          saveLocalPatch
+          saveLocalPatch,
+          runtimeConfigStore
         });
         await sendWebResponse(res, webRes);
       } catch (err) {

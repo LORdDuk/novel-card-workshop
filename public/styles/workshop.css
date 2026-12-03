@@ -3694,3 +3694,230 @@ summary,
     align-items: flex-start;
   }
 }
+
+/* ---------------- 账户与 Notion 集成弹窗 ---------------- */
+
+.account-tabs {
+  align-self: flex-start;
+}
+
+.account-status-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.account-status-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.account-status-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.account-status-sub {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-muted);
+  word-break: break-word;
+}
+
+.account-status-sub code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+
+.input-with-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.input-with-action .input-control {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.input-control.is-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.account-db-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-db-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.account-env-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-subtle);
+}
+
+.account-test-box {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.account-test-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.account-test-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-test-row {
+  display: grid;
+  grid-template-columns: 20px 88px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+}
+
+.account-test-row:first-child {
+  border-top: 0;
+}
+
+.account-test-mark {
+  font-weight: 700;
+  text-align: center;
+}
+
+.account-test-row.is-ok .account-test-mark {
+  color: var(--tone-locked-ink, var(--ink));
+}
+
+.account-test-row.is-fail .account-test-mark,
+.account-test-row.is-fail .account-test-detail {
+  color: var(--accent);
+}
+
+.account-test-row.is-skip {
+  color: var(--ink-subtle);
+}
+
+.account-test-name {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.account-test-row.is-skip .account-test-name {
+  color: var(--ink-subtle);
+}
+
+.account-test-detail {
+  color: var(--ink-muted);
+  min-width: 0;
+  word-break: break-word;
+}
+
+.account-guide {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  background: var(--surface);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.account-guide summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.account-guide ol {
+  margin: 10px 0 2px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  line-height: 1.65;
+}
+
+.account-guide a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.account-guide code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--surface-muted);
+}
+
+.password-strength {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.password-strength.is-strong {
+  color: var(--tone-locked-ink, var(--ink));
+}
+
+.password-strength.is-good {
+  color: var(--ink-body);
+}
+
+.password-strength.is-warn {
+  color: var(--accent);
+}
+
+.password-strength.is-muted {
+  color: var(--ink-subtle);
+}
+
+.account-success-note {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+@media (max-width: 900px) {
+  .account-db-grid {
+    grid-template-columns: 1fr;
+  }
+}

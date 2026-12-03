@@ -49,6 +49,7 @@ export function openSyncModal({
   onSyncRemoteOrPatch,
   onDownloadPatch,
   onExportProject = null,
+  onOpenNotionConfig = null,
   onCopySummary,
   onDiscardDraft
 }) {
@@ -141,6 +142,7 @@ export function openSyncModal({
       ${totalChanges > 0 ? '<button type="button" class="btn btn-sm btn-danger" id="btn-discard-draft">丢弃改动</button>' : ''}
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      ${!demoMode && !isLocalProject && !liveNotionMode && typeof onOpenNotionConfig === 'function' ? '<button type="button" class="btn btn-sm" id="btn-open-notion-from-sync">手动连接 Notion…</button>' : ''}
       ${!demoMode && typeof onExportProject === 'function' ? '<button type="button" class="btn btn-sm" id="btn-export-local-book">导出整本 JSON 备份</button>' : ''}
       ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-copy-summary">复制摘要</button>' : ''}
       ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-download-patch">下载补丁</button>' : ''}
@@ -157,6 +159,10 @@ export function openSyncModal({
 
   document.getElementById('btn-close-sync').onclick = closeModal;
   document.getElementById('btn-close-sync').focus();
+  document.getElementById('btn-open-notion-from-sync')?.addEventListener('click', () => {
+    closeModal();
+    onOpenNotionConfig?.();
+  });
   document.getElementById('btn-export-local-book')?.addEventListener('click', () => onExportProject?.());
   document.getElementById('btn-download-patch')?.addEventListener('click', () => onDownloadPatch(patch));
   document.getElementById('btn-copy-summary')?.addEventListener('click', () => onCopySummary(patch));

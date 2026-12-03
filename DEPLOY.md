@@ -1,10 +1,10 @@
 # 小说卡片工坊（Novel Card Workshop）— 本地与网站部署指南
 
-本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可 5 分钟部署到 **Vercel / Cloudflare Pages / Netlify** 作为你的私人在线卡片工坊，并以 Notion 作为唯一云端数据库。
+本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可部署到 **Cloudflare Workers（Static Assets + KV）/ Cloudflare Pages / Vercel / Netlify** 作为你的私人在线卡片工坊，并支持在页面内手动连接 Notion 作为云端数据库。
 
 ---
 
-## 一、本地快速启动（当前样本模式）
+## 一、本地快速启动
 
 本地要求 **Node.js >= 20**（无需 `npm install`）：
 
@@ -14,46 +14,61 @@ node server.mjs
 ```
 
 启动后访问：
-- **纯净空库（准备自己填卡）**：`http://127.0.0.1:4173/`
-- **隔离演示沙盒（体验排章/矩阵/图谱）**：`http://127.0.0.1:4173/?demo=1`
+- **纯净空库（准备自己填卡）**：http://127.0.0.1:4173/
+- **隔离演示沙盒（体验排章/矩阵/图谱）**：http://127.0.0.1:4173/?demo=1
 
 ---
 
-## 二、安全机制说明（Fail-Closed）
+## 二、安全机制与页面内改密说明（Fail-Closed）
 
-- **纯本地且未配置 `NOTION_TOKEN`**：允许免口令预览本地空库或体验演示沙盒；编辑修改可导出为 `data/sync-patches/patch-*.json`。
-- **公网域名部署 或 已配置 `NOTION_TOKEN`**：强制要求配置 `WORKSHOP_PASSWORD`。若漏配口令，所有数据接口会自动返回 `503` 锁定，杜绝私人设定与 Notion Token 暴露。
+- **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览本地空库或体验演示沙盒；编辑修改可导出为 `data/sync-patches/patch-*.json`。
+- **公网域名部署 或 已配置 `NOTION_TOKEN`**：强制要求配置访问口令（初始口令可通过环境变量 `WORKSHOP_PASSWORD` 注入）。若漏配口令，所有数据接口会自动返回 `503` 锁定，杜绝私人设定与 Notion Token 暴露。
+- **页面内随时更改口令**：
+  - 登录后点击侧栏左下角「**账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。
+  - Cloudflare 端需为 Worker / Pages 绑定名为 **`WORKSHOP_KV`** 的 KV Namespace；新口令经 `PBKDF2-SHA256` 单向哈希写入 KV，旧口令与旧设备 Cookie 会立即失效，当前浏览器会话自动无感续签。
+  - 本地运行 `node server.mjs` 时，运行时配置保存在已 gitignore 的 `data/.workshop-config.local.json` 中。
 
 ---
 
-## 三、Notion 授权准备（上线前 1 分钟）
+## 三、Notion 授权与页面内手动连接
+
+你不再需要每次修改数据库 ID 都去平台重设环境变量——既可通过平台环境变量预设，也可直接在工坊页面内配置：
 
 1. 打开 [Notion Integrations](https://www.notion.so/profile/integrations) 创建一个 **Internal Integration**，获取 `NOTION_TOKEN`（勾选读取、更新、插入内容权限）。
-2. 在你的 Notion 中打开「🎴 卡片工坊」总台页 → 右上角 `···` → **Connections** → 关联刚才创建的 Integration（底下的 7 个数据库会自动继承权限）。
-3. 准备好 7 个数据库的 ID，对应环境变量：`NOTION_DB_CAMP`、`NOTION_DB_LOC`、`NOTION_DB_FAC`、`NOTION_DB_RULE`、`NOTION_DB_CHAR`、`NOTION_DB_BEAT`、`NOTION_DB_CLUE`。
+2. 在你的 Notion 中打开「卡片工坊」总台页 → 右上角 `···` → **Connections** → 关联刚才创建的 Integration（底下的 7 个数据库会自动继承权限）。
+3. 登录后打开工坊左下角「**账户与集成 → 连接 Notion**」：
+   - 填入 Integration Token，并将 7 个数据库对应的页面链接（或 32 位 UUID）粘贴到对应输入框；
+   - 点击 **「测试连接」** 实时查看工作区名与 7 个数据库的访问校验结果（`✓` / `✗`）；
+   - 点击 **「保存并启用 Notion」** 后，Token 经 `AES-256-GCM` 加密保存至 `WORKSHOP_KV`（或本地服务端），立即生效并拉取云端数据。
 
 ---
 
-## 四、三平台 5 分钟部署方法
+## 四、云端部署方法
 
 将 `card-workshop/` 推送到 Git 仓库（如果它是主仓库的子目录，在平台中把 **Root Directory** 设为 `card-workshop`）。**无需配置 Build Command**。
 
-### 1. Vercel
-- **Framework Preset**：`Other`
-- **Build Command**：留空
-- **Output Directory**：`public`（已在 `vercel.json` 中预设）
-- 在 **Settings → Environment Variables** 填入 `.env.example` 中的变量，点击 Deploy。
+### 1. Cloudflare Workers + Static Assets（推荐，含页面内配置持久化）
+1. 在 Cloudflare 创建一个 KV Namespace（例如 `novel-card-workshop-kv`），将 ID 填入 [`wrangler.jsonc`](./wrangler.jsonc)（已预配置 `worker.mjs`、Static Assets `/api/*` 优先路由与观测日志）。
+2. 设置 Secrets：`WORKSHOP_PASSWORD`（建议 20 位以上随机强口令）与 `SESSION_SECRET`（建议 32 字节以上随机 Hex）。
+3. 绑定 KV Namespace 到变量名 **`WORKSHOP_KV`**。
+4. 使用 `npx wrangler deploy`（或 Cloudflare API）部署并绑定自定义域名（例如 `novel.你的域名.com`）。
 
 ### 2. Cloudflare Pages
 - **Build command**：留空
 - **Build output directory**：`public`
-- 平台会自动识别 `functions/api/[[path]].js`。
-- 在 **Settings → Environment variables** 填入所有变量（Production 与 Preview 都填），重新部署即可。
+- 平台会自动识别 [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js)。
+- 在 **Settings → Environment variables** 填入 `WORKSHOP_PASSWORD` 与 `SESSION_SECRET`（Production 与 Preview 都填），并在 **Settings → Bindings** 绑定 KV Namespace **`WORKSHOP_KV`**，重新部署即可。
 
-### 3. Netlify
+### 3. Vercel
+- **Framework Preset**：`Other`
+- **Build Command**：留空
+- **Output Directory**：`public`（已在 [`vercel.json`](./vercel.json) 中预设）
+- 在 **Settings → Environment Variables** 填入 `.env.example` 中的变量，点击 Deploy。
+
+### 4. Netlify
 - **Base directory**：`card-workshop`（若是子目录部署）
 - **Build command**：留空
-- **Publish directory**：`public`（已在 `netlify.toml` 中预设）
+- **Publish directory**：`public`（已在 [`netlify.toml`](./netlify.toml) 中预设）
 - 在 **Site configuration → Environment variables** 填入所有变量后触发部署。
 
-> 如需绑定自己的域名（例如 `cards.你的域名.com`），直接在对应平台的 **Custom Domains** 添加一条 `CNAME` 解析即可自动启用 HTTPS。
+> 注：Vercel / Netlify 无服务器函数默认不含 `WORKSHOP_KV` 绑定，因此推荐直接在环境变量配置 Notion 或优先选用 **Cloudflare Workers / Pages + KV**。

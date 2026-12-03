@@ -117,6 +117,18 @@ describe('auth & fail-closed router', () => {
     assert.match(logoutRes.headers.get('set-cookie'), /Max-Age=0/);
   });
 
+  it('enforces session epoch validation when verifying session tokens', async () => {
+    const secret = 'test-secret-key-2026';
+    const now = 1_700_000_000_000;
+    const tokenEpoch0 = await signSessionToken(secret, 60, now, 0);
+    const tokenEpoch2 = await signSessionToken(secret, 60, now, 2);
+
+    assert.equal(await verifySessionToken(tokenEpoch0, secret, now + 10_000, 0), true);
+    assert.equal(await verifySessionToken(tokenEpoch0, secret, now + 10_000, 1), false);
+    assert.equal(await verifySessionToken(tokenEpoch2, secret, now + 10_000, 2), true);
+    assert.equal(await verifySessionToken(tokenEpoch2, secret, now + 10_000, 1), false);
+  });
+
   it('allows local passwordless preview when neither NOTION_TOKEN nor WORKSHOP_PASSWORD is set', async () => {
     const res = await handleApiRequest(
       new Request('http://127.0.0.1:4173/api/snapshot'),

@@ -48,6 +48,7 @@ import { renderRelationGraphView } from './views/relation-graph.js';
 import { renderRadarView } from './views/radar.js';
 import { renderCardDetailView } from './views/card-detail.js';
 import { openAppearanceModal } from './components/appearance-modal.js';
+import { openAccountModal } from './components/account-modal.js';
 import { openDictionaryModal, openProjectModal, openSyncModal } from './components/sync-modal.js';
 
 const SIDEBAR_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
@@ -82,6 +83,9 @@ function showToast(message, isError = false) {
 const appState = {
   liveNotionMode: false,
   authRequired: false,
+  canPersist: false,
+  passwordSource: 'none',
+  notionSource: 'none',
   demoMode: false,
   activeView: 'overview',
   activeDeck: 'char',
@@ -436,6 +440,15 @@ function renderSidebar() {
   applyActiveAppearance();
 
   logoutBtn.classList.toggle('hidden', !appState.authRequired);
+
+  const accountSummaryEl = document.getElementById('account-summary-label');
+  if (accountSummaryEl) {
+    accountSummaryEl.textContent = appState.liveNotionMode
+      ? 'Notion 已连'
+      : appState.authRequired
+        ? '已设口令'
+        : '本地';
+  }
 
   const diff = computeDiff(getCurrentBaseline(), appState.cards);
   diffBadge.textContent = String(diff.totalChanges);
@@ -793,6 +806,52 @@ function openSettingsDialog() {
   });
 }
 
+function openAccountDialog(initialTab = 'notion') {
+  openAccountModal({
+    initialTab,
+    authRequired: appState.authRequired,
+    canPersist: appState.canPersist,
+    passwordSource: appState.passwordSource,
+    notionSource: appState.notionSource,
+    apiFetch,
+    showToast,
+    onPasswordUpdated: () => {
+      appState.authRequired = true;
+      appState.passwordSource = 'runtime';
+      renderSidebar();
+    },
+    onNotionUpdated: async () => {
+      const me = await apiFetch('./api/auth/me', { method: 'GET' });
+      if (me.ok && me.data) {
+        appState.authRequired = Boolean(me.data.authRequired);
+        appState.canPersist = Boolean(me.data.canPersist);
+        appState.passwordSource = me.data.passwordSource || appState.passwordSource;
+        appState.notionSource = me.data.notionSource || 'none';
+        appState.liveNotionMode = me.data.mode === 'notion-live';
+      }
+
+      const prevCount = CARD_TYPES.reduce((sum, t) => sum + (appState.cards[t.key]?.length || 0), 0);
+      await loadRealSnapshot(true);
+
+      if (!appState.demoMode) {
+        const activeProj = getActiveProject();
+        if (activeProj && activeProj.source === 'primary') {
+          const snapshotCount = CARD_TYPES.reduce(
+            (sum, t) => sum + (appState.baseSnapshot.cards?.[t.key]?.length || 0),
+            0
+          );
+          if (appState.liveNotionMode && prevCount === 0 && snapshotCount > 0) {
+            appState.cards = cloneCardsMap(appState.baseSnapshot.cards);
+            appState.dictionary = cloneValue(appState.baseSnapshot.dictionary);
+            clearProjectOverlay(activeProj.id);
+          }
+        }
+      }
+      renderWorkspace();
+    }
+  });
+}
+
 function openSyncDialog() {
   const activeProj = getActiveProject();
   const isLocalProj = Boolean(activeProj && activeProj.source === 'local');
@@ -803,6 +862,7 @@ function openSyncDialog() {
     isLocalProject: isLocalProj,
     projectTitle: getActiveProjectTitle(),
     patch,
+    onOpenNotionConfig: () => openAccountDialog('notion'),
     onExportProject: activeProj ? () => exportProjectBackup(activeProj.id) : null,
     onDownloadPatch: (p) => {
       const blob = new Blob([JSON.stringify(p, null, 2)], { type: 'application/json;charset=utf-8' });
@@ -974,6 +1034,12 @@ function bindGlobalEvents() {
     openSettingsDialog();
   });
 
+  document.getElementById('btn-account')?.addEventListener('click', () => {
+    setProjectSwitcherOpen(false);
+    setMobileMenuOpen(false);
+    openAccountDialog('notion');
+  });
+
   document.getElementById('btn-sync').addEventListener('click', () => {
     setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
@@ -1011,6 +1077,9 @@ async function bootstrap() {
   const authErr = document.getElementById('auth-error');
 
   appState.authRequired = Boolean(authCheck.data?.authRequired);
+  appState.canPersist = Boolean(authCheck.data?.canPersist);
+  appState.passwordSource = authCheck.data?.passwordSource || 'none';
+  appState.notionSource = authCheck.data?.notionSource || 'none';
   appState.liveNotionMode = authCheck.data?.mode === 'notion-live';
 
   if (authCheck.data?.misconfigured) {
@@ -1022,7 +1091,7 @@ async function bootstrap() {
 
   if (authCheck.data?.authRequired && !authCheck.data?.authenticated) {
     authScreen.classList.remove('hidden');
-    authMsg.textContent = '已启用私人密码保护，请输入在平台配置的 WORKSHOP_PASSWORD。';
+    authMsg.textContent = '已启用私人访问保护，请输入访问口令（登录后可在左下角「账户与集成」中随时修改）。';
     authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       authErr.classList.add('hidden');
@@ -1037,6 +1106,14 @@ async function bootstrap() {
         return;
       }
       authScreen.classList.add('hidden');
+      const refreshedMe = await apiFetch('./api/auth/me', { method: 'GET' });
+      if (refreshedMe.ok && refreshedMe.data) {
+        appState.authRequired = Boolean(refreshedMe.data.authRequired);
+        appState.canPersist = Boolean(refreshedMe.data.canPersist);
+        appState.passwordSource = refreshedMe.data.passwordSource || appState.passwordSource;
+        appState.notionSource = refreshedMe.data.notionSource || appState.notionSource;
+        appState.liveNotionMode = refreshedMe.data.mode === 'notion-live';
+      }
       await initWorkspace();
     });
     return;
