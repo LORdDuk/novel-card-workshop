@@ -23,9 +23,13 @@ node server.mjs
 
 - **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览或本地编辑；运行 `node server.mjs` 时卡片、多书目、词典与外观会自动持久化到已 gitignore 的 `data/.workshop-workspace.local.json`，同时也支持导出 `data/sync-patches/patch-*.json`。
 - **公网域名部署 或 已配置 `NOTION_TOKEN`**：强制要求配置访问口令（初始口令可通过环境变量 `WORKSHOP_PASSWORD` 注入）。若漏配口令，所有数据接口会自动返回 `503` 锁定，杜绝私人设定与 Notion Token 暴露。
+- **纵深安全加固（v1.2.1）**：
+  - **强制 HTTPS 与安全头**：公网明文 HTTP GET/HEAD 请求自动 `301` 跳转至 HTTPS，非 HTTPS 写接口拒绝为 `403`；Worker 响应与 [`public/_headers`](./public/_headers) 统一输出 `Strict-Transport-Security`、`Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 与 `Permissions-Policy`。
+  - **防跨站 CSRF 与 Cookie 隔离**：写接口强校验同源 `Origin` / `Sec-Fetch-Site` / `Referer`（阻止同根域兄弟子域发起跨站写操作）；HTTPS 下会话 Cookie 使用 `__Host-` 前缀与 `SameSite=Strict`。
+  - **防爆破限流与最小暴露**：登录与改密校验连续失败 5 次触发 15 分钟 IP 限流（`429 Retry-After`，KV + 内存双层记录）；未登录态下 `/api/health` 与 `/api/auth/me` 仅返回最小必要字段。
 - **Cloudflare KV 云端工作区同步**：当 Worker / Pages 绑定 **`WORKSHOP_KV`** 时，KV 会同时持久保存两类数据：
   - `workshop:runtime-config:v1`：页面内自定义的 PBKDF2 口令哈希与 AES-256-GCM 加密的 Notion 凭据；
-  - `workshop:workspace:v1`：全量卡片、多书目项目、词典规则与外观设置（带修订号乐观锁冲突检测）。
+  - `workshop:workspace:v1`：全量卡片、多书目项目、词典规则与外观设置（在 Cloudflare KV 环境下经 **AES-256-GCM 静态加密** 后落盘，向下兼容历史明文记录并带修订号乐观锁冲突检测）。
   - 首次升级后访问页面若浏览器本地已有未同步草稿，会自动无损迁移上传到 KV。
 - **页面内随时更改口令**：
   - 登录后点击侧栏左下角「**账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。

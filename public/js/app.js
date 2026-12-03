@@ -14,6 +14,7 @@ import {
 import {
   DEFAULT_PROJECT_ID,
   buildProjectExportBundle,
+  clearAllWorkshopLocalStorage,
   clearProjectOverlay,
   createProject,
   deleteProject,
@@ -1303,7 +1304,13 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('btn-logout').addEventListener('click', async () => {
+    if (cloudSaveTimer && !appState.demoMode && appState.cloudWorkspace) {
+      await flushCloudWorkspaceSave({ keepalive: true });
+    }
     await apiFetch('./api/auth/logout', { method: 'POST' });
+    if (appState.cloudWorkspace || appState.liveNotionMode) {
+      clearAllWorkshopLocalStorage();
+    }
     window.location.reload();
   });
 

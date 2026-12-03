@@ -20,6 +20,17 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+export function sanitizeExternalUrl(rawUrl) {
+  const input = String(rawUrl ?? '').trim();
+  if (!input) return '';
+  try {
+    const parsed = new URL(input);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : '';
+  } catch {
+    return '';
+  }
+}
+
 export function stripEmojiLabel(str) {
   return String(str ?? '')
     .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/gu, '')

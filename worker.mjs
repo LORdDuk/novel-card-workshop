@@ -1,16 +1,23 @@
 /**
  * Cloudflare Workers + Static Assets 统一入口
- * 将 /api/* 请求路由至统一 Web Standard API 路由器，其余静态资源交由 env.ASSETS 托管
+ * 强制公网 HTTPS 重定向，为 /api/* 与静态页面注入完整安全响应头
  */
 
 import { handleApiRequest } from './lib/router.mjs';
+import { enforceHttpsRedirect, isHttpsRequest, withSecurityHeaders } from './lib/security.mjs';
 
 export default {
   async fetch(request, env) {
+    const httpsGuard = enforceHttpsRedirect(request);
+    if (httpsGuard) return httpsGuard;
+
     const url = new URL(request.url);
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       return handleApiRequest(request, env);
     }
-    return env.ASSETS.fetch(request);
+
+    const assetRes = await env.ASSETS.fetch(request);
+    const isHtml = (assetRes.headers.get('content-type') || '').toLowerCase().includes('text/html');
+    return withSecurityHeaders(assetRes, { isHttps: isHttpsRequest(request), isHtml });
   }
 };

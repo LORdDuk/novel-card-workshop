@@ -11,6 +11,7 @@ import {
   escapeHtml,
   renderClueStatusIndicator,
   renderMaturityIndicator,
+  sanitizeExternalUrl,
   stripEmojiLabel
 } from '../utils/dom.js';
 
@@ -623,6 +624,7 @@ export function renderCardDetailView(container, state, actions) {
   if (draft.clueType) subtitleParts.push(draft.clueType);
   if (draft.volume) subtitleParts.push(draft.volume);
 
+  const safeNotionUrl = sanitizeExternalUrl(draft.url);
   const topActionsHtml = editing
     ? `
       <span class="save-hint">${isNew ? '正在创建新卡' : '编辑中…'}</span>
@@ -630,7 +632,7 @@ export function renderCardDetailView(container, state, actions) {
       <button type="button" class="btn btn-primary btn-sm" id="btn-detail-save">保存卡片</button>
     `
     : `
-      <span class="save-hint">${state.demoMode ? '示例模式 · 仅内存' : '已自动暂存本地'}</span>
+      <span class="save-hint">${state.demoMode ? '示例模式 · 仅内存' : state.cloudWorkspace ? '已开启云端自动同步' : '已自动暂存本地'}</span>
       <button type="button" class="btn btn-sm" id="btn-detail-edit">编辑</button>
       <button type="button" class="btn btn-icon btn-sm" id="btn-detail-more" aria-label="更多操作" aria-expanded="false">
         ${ICONS.more}
@@ -638,8 +640,8 @@ export function renderCardDetailView(container, state, actions) {
       <div id="detail-overflow-menu" class="overflow-menu hidden" role="menu">
         <button type="button" class="overflow-item" id="menu-edit-card" role="menuitem">编辑字段与关系</button>
         ${
-          draft.url
-            ? `<a class="overflow-item" href="${escapeHtml(draft.url)}" target="_blank" rel="noopener" role="menuitem">在 <span translate="no">Notion</span> 打开 ${ICONS.external}</a>`
+          safeNotionUrl
+            ? `<a class="overflow-item" href="${escapeHtml(safeNotionUrl)}" target="_blank" rel="noopener noreferrer" role="menuitem">在 <span translate="no">Notion</span> 打开 ${ICONS.external}</a>`
             : ''
         }
         <button type="button" class="overflow-item is-danger" id="menu-delete-card" role="menuitem">删除此卡片</button>

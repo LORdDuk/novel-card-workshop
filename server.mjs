@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleApiRequest } from './lib/router.mjs';
 import { createEmptySnapshot } from './lib/schema.mjs';
+import { buildSecurityHeaders } from './lib/security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -157,6 +158,9 @@ async function serveStatic(reqUrl, res) {
       const indexFile = path.join(fullPath, 'index.html');
       const content = await fs.readFile(indexFile);
       res.setHeader('Content-Type', MIME_TYPES['.html']);
+      for (const [k, v] of Object.entries(buildSecurityHeaders({ isHttps: false, isHtml: true }))) {
+        res.setHeader(k, v);
+      }
       res.end(content);
       return;
     }
@@ -164,6 +168,11 @@ async function serveStatic(reqUrl, res) {
     const content = await fs.readFile(fullPath);
     res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-cache');
+    for (const [k, v] of Object.entries(
+      buildSecurityHeaders({ isHttps: false, isHtml: ext === '.html' || pathname === '/' })
+    )) {
+      res.setHeader(k, v);
+    }
     res.end(content);
   } catch {
     res.statusCode = 404;

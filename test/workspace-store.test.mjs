@@ -94,9 +94,12 @@ describe('cloud workspace KV store & frontend sync hydration', () => {
     const healthRes = await handleApiRequest(new Request('https://novel.example.com/api/health'), env);
     assert.equal(healthRes.status, 200);
     const health = await healthRes.json();
-    assert.equal(health.mode, 'cloud-kv');
-    assert.equal(health.cloudWorkspace, true);
-    assert.equal(health.workspaceStorage, 'cloudflare-kv');
+    assert.equal(health.ok, true);
+    assert.equal(health.authenticated, false);
+    assert.equal(health.authRequired, true);
+    assert.equal(health.mode, undefined);
+    assert.equal(health.passwordSource, undefined);
+    assert.equal(health.workspaceStorage, undefined);
 
     const loginRes = await handleApiRequest(
       new Request('https://novel.example.com/api/auth/login', {
@@ -108,6 +111,16 @@ describe('cloud workspace KV store & frontend sync hydration', () => {
     );
     assert.equal(loginRes.status, 200);
     const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+
+    const authHealthRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/health', { headers: { Cookie: cookie } }),
+      env
+    );
+    const authHealth = await authHealthRes.json();
+    assert.equal(authHealth.authenticated, true);
+    assert.equal(authHealth.mode, 'cloud-kv');
+    assert.equal(authHealth.cloudWorkspace, true);
+    assert.equal(authHealth.workspaceStorage, 'cloudflare-kv');
 
     const meRes = await handleApiRequest(
       new Request('https://novel.example.com/api/auth/me', { headers: { Cookie: cookie } }),
@@ -165,6 +178,12 @@ describe('cloud workspace KV store & frontend sync hydration', () => {
     assert.equal(p1Json.revision, 1);
     assert.ok(p1Json.updatedAt);
     assert.ok(mockKv.rawMap.has(WORKSPACE_STORAGE_KEY));
+
+    const storedCipherRaw = mockKv.rawMap.get(WORKSPACE_STORAGE_KEY);
+    const storedCipherObj = JSON.parse(storedCipherRaw);
+    assert.equal(storedCipherObj.__enc, 'aes-256-gcm-v1');
+    assert.equal(storedCipherRaw.includes('陆明河'), false);
+    assert.equal(storedCipherRaw.includes('白夜港'), false);
 
     const getAfter1 = await handleApiRequest(
       new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
@@ -282,5 +301,68 @@ describe('cloud workspace KV store & frontend sync hydration', () => {
     const loadedSecond = loadProjectData(hydratedSecond, null, targetStorage);
     assert.equal(loadedSecond.cards.char[0].title, '江砚秋');
     assert.deepEqual(loadedSecond.dictionary.realms, ['北城']);
+  });
+
+  it('transparently reads legacy plaintext v1.2.0 KV workspace and upgrades to encrypted format on next PUT', async () => {
+    const mockKv = createMockKvStore();
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'session-secret-upgrade-test',
+      WORKSHOP_KV: mockKv
+    };
+
+    const legacyPlainDoc = {
+      version: 1,
+      revision: 4,
+      updatedAt: '2026-12-03T07:00:00.000Z',
+      activeProjectId: DEFAULT_PROJECT_ID,
+      projects: [{ id: DEFAULT_PROJECT_ID, title: '《旧版明文》', source: 'primary' }],
+      projectData: {
+        [DEFAULT_PROJECT_ID]: {
+          cards: { ...createEmptySnapshot().cards, char: [{ id: 'ch_old', title: '林听泉明文测试' }] },
+          dictionary: { realms: ['海市'], volumes: [], worldTracks: [], tabooWords: [] }
+        }
+      },
+      appearance: { global: null, overrides: {} }
+    };
+    await mockKv.put(WORKSPACE_STORAGE_KEY, JSON.stringify(legacyPlainDoc));
+
+    const loginRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'Strong!TestPassword1' })
+      }),
+      env
+    );
+    const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+
+    const getLegacy = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(getLegacy.status, 200);
+    const getLegacyJson = await getLegacy.json();
+    assert.equal(getLegacyJson.exists, true);
+    assert.equal(getLegacyJson.encrypted, false);
+    assert.equal(getLegacyJson.workspace.revision, 4);
+    assert.equal(getLegacyJson.workspace.projectData[DEFAULT_PROJECT_ID].cards.char[0].title, '林听泉明文测试');
+
+    const putUpgrade = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ expectedRevision: 4, workspace: legacyPlainDoc })
+      }),
+      env
+    );
+    assert.equal(putUpgrade.status, 200);
+    const putUpgradeJson = await putUpgrade.json();
+    assert.equal(putUpgradeJson.revision, 5);
+
+    const storedAfterRaw = mockKv.rawMap.get(WORKSPACE_STORAGE_KEY);
+    const storedAfterObj = JSON.parse(storedAfterRaw);
+    assert.equal(storedAfterObj.__enc, 'aes-256-gcm-v1');
+    assert.equal(storedAfterRaw.includes('林听泉明文测试'), false);
   });
 });

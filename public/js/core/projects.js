@@ -574,3 +574,40 @@ export function hydrateFullWorkspace(workspaceDoc, storage) {
     storage
   );
 }
+
+/**
+ * 退出登录时清理所有卡片工坊本地缓存键（保留其它无关网站/插件数据）
+ */
+export function clearAllWorkshopLocalStorage(storage) {
+  const s = resolveStorage(storage);
+  if (!s) return;
+
+  for (const proj of loadProjects(s)) {
+    clearProjectOverlay(proj.id, s);
+  }
+  for (const key of [
+    PROJECTS_INDEX_KEY,
+    ACTIVE_PROJECT_KEY,
+    CLOUD_SYNC_META_KEY,
+    LEGACY_DRAFT_KEY,
+    LEGACY_DICT_KEY,
+    LEGACY_TITLE_KEY,
+    GLOBAL_APPEARANCE_KEY,
+    LEGACY_THEME_KEY
+  ]) {
+    safeRemove(s, key);
+  }
+
+  if (typeof s.length === 'number' && typeof s.key === 'function') {
+    const keysToRemove = [];
+    for (let i = 0; i < s.length; i += 1) {
+      const k = s.key(i);
+      if (k && k.startsWith('ha_workshop_')) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      safeRemove(s, k);
+    }
+  }
+}
