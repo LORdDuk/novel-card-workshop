@@ -40,11 +40,29 @@ export function setupModalShell(titleText) {
   return { bodyEl, footEl, closeModal };
 }
 
+function formatSyncTime(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('zh-CN', { hour12: false });
+  } catch {
+    return String(iso);
+  }
+}
+
 export function openSyncModal({
   demoMode,
   liveNotionMode,
   isLocalProject = false,
   projectTitle = '',
+  cloudWorkspace = false,
+  workspaceStorage = 'none',
+  cloudSyncStatus = 'idle',
+  cloudRevision = 0,
+  cloudUpdatedAt = null,
+  cloudSyncError = '',
+  onSaveCloudNow = null,
+  onPullCloud = null,
+  onForcePushCloud = null,
   patch,
   onSyncRemoteOrPatch,
   onDownloadPatch,
@@ -56,16 +74,71 @@ export function openSyncModal({
   const { bodyEl, footEl } = setupModalShell('变更 Diff 与同步审阅');
   const { created, updated, deleted, totalChanges } = patch.operations;
 
+  const isKvCloud = workspaceStorage === 'cloudflare-kv';
+  const storageLabel = isKvCloud ? 'Cloudflare KV 云端工作区' : '本地文件持久化工作区';
+  const syncStatusMap = {
+    syncing: { label: '同步中…', tone: 'syncing' },
+    synced: { label: '已同步', tone: 'synced' },
+    conflict: { label: '发现云端版本冲突', tone: 'conflict' },
+    error: { label: '同步待重试', tone: 'error' },
+    idle: { label: '就绪', tone: 'muted' }
+  };
+  const statusInfo = syncStatusMap[cloudSyncStatus] || syncStatusMap.idle;
+
+  const cloudCardHtml =
+    cloudWorkspace && !demoMode
+      ? `
+        <section class="cloud-sync-card${cloudSyncStatus === 'conflict' ? ' is-conflict' : ''}" aria-label="云端存储状态">
+          <div class="cloud-sync-head">
+            <div class="cloud-sync-title-wrap">
+              <strong class="cloud-sync-title">${escapeHtml(storageLabel)}</strong>
+              <span class="pill-tag cloud-sync-pill is-${escapeHtml(statusInfo.tone)}">${escapeHtml(statusInfo.label)}</span>
+            </div>
+            <div class="cloud-sync-meta tabular-nums">
+              ${cloudRevision > 0 ? `修订 #${cloudRevision}` : '尚未上传初始版本'}
+              ${cloudUpdatedAt ? ` · ${escapeHtml(formatSyncTime(cloudUpdatedAt))}` : ''}
+            </div>
+          </div>
+          ${
+            cloudSyncStatus === 'conflict'
+              ? `<div class="inline-alert">${escapeHtml(cloudSyncError || '云端在其它设备已有更新版本，请选择以哪一端为准：')}</div>`
+              : cloudSyncStatus === 'error' && cloudSyncError
+                ? `<div class="inline-alert">${escapeHtml(cloudSyncError)}</div>`
+                : ''
+          }
+          <div class="cloud-sync-actions">
+            ${
+              cloudSyncStatus === 'conflict'
+                ? `
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-cloud-force-push">以本机覆盖云端</button>
+                  <button type="button" class="btn btn-sm btn-danger" id="btn-cloud-pull">放弃本地并拉取云端</button>
+                `
+                : `
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-cloud-push">立即同步到云端</button>
+                  <button type="button" class="btn btn-sm" id="btn-cloud-pull">从云端拉取最新</button>
+                `
+            }
+          </div>
+        </section>
+      `
+      : '';
+
   const statusHtml = demoMode
     ? `<div class="inline-alert"><strong>示例沙盒模式：</strong>此处仅预览内存中的变更清单，不会覆盖或写入真实项目与 <span translate="no">Notion</span>。</div>`
     : isLocalProject
-      ? `<div class="page-desc" style="font-size:13px;">当前为独立本地书目（${escapeHtml(
-          projectTitle || '本地书目'
-        )}）—— 改动已自动保存在浏览器本地，不会推送到主项目的 <span translate="no">Notion</span> 数据库；可导出整本 JSON 备份或下载补丁。</div>`
+      ? `<div class="page-desc" style="font-size:13px;">当前为独立书目（${escapeHtml(
+          projectTitle || '未命名书目'
+        )}）—— ${
+          cloudWorkspace
+            ? '改动已开启自动保存并同步至云端工作区，不会推送到主项目的 <span translate="no">Notion</span> 数据库；也可导出整本 JSON 备份或下载补丁。'
+            : '改动已自动保存在浏览器本地，不会推送到主项目的 <span translate="no">Notion</span> 数据库；可导出整本 JSON 备份或下载补丁。'
+        }</div>`
       : `<div class="page-desc" style="font-size:13px;">${
           liveNotionMode
-            ? '已连接 Notion API —— 确认后将增量创建、更新或归档到 Notion 7 个数据库。'
-            : '当前为本地快照模式 —— 可保存或下载 sync-patch.json 补丁供离线审阅。'
+            ? '已连接 Notion API —— 确认后将增量创建、更新或归档到 Notion 7 个数据库（多项目与外观同时受云端持久化保护）。'
+            : cloudWorkspace
+              ? '已连接云端工作区 —— 卡片、多书目、词典与外观改动会自动同步到持久化存储；下方显示自上次同步以来的差分预览。'
+              : '当前为本地快照模式 —— 可保存或下载 sync-patch.json 补丁供离线审阅。'
         }</div>`;
 
   let diffHtml = '';
@@ -126,6 +199,7 @@ export function openSyncModal({
   }
 
   bodyEl.innerHTML = `
+    ${cloudCardHtml}
     ${statusHtml}
     ${diffHtml}
     <div id="sync-discard-confirm" class="inline-alert hidden">
@@ -147,7 +221,7 @@ export function openSyncModal({
       ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-copy-summary">复制摘要</button>' : ''}
       ${totalChanges > 0 ? '<button type="button" class="btn btn-sm" id="btn-download-patch">下载补丁</button>' : ''}
       ${
-        !demoMode && !isLocalProject && totalChanges > 0
+        !demoMode && !isLocalProject && totalChanges > 0 && (liveNotionMode || !cloudWorkspace)
           ? `<button type="button" class="btn btn-sm btn-primary" id="btn-confirm-sync">${
               liveNotionMode ? '推送到 Notion' : '保存 sync-patch.json'
             }</button>`
@@ -166,6 +240,29 @@ export function openSyncModal({
   document.getElementById('btn-export-local-book')?.addEventListener('click', () => onExportProject?.());
   document.getElementById('btn-download-patch')?.addEventListener('click', () => onDownloadPatch(patch));
   document.getElementById('btn-copy-summary')?.addEventListener('click', () => onCopySummary(patch));
+
+  const bindCloudBtn = (btnId, handler, busyText) => {
+    document.getElementById(btnId)?.addEventListener('click', async (e) => {
+      if (typeof handler !== 'function') return;
+      const btn = e.currentTarget;
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = busyText;
+      try {
+        const ok = await handler();
+        if (ok) {
+          closeModal();
+          return;
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    });
+  };
+  bindCloudBtn('btn-cloud-push', onSaveCloudNow, '同步中…');
+  bindCloudBtn('btn-cloud-force-push', onForcePushCloud, '覆盖中…');
+  bindCloudBtn('btn-cloud-pull', onPullCloud, '拉取中…');
 
   document.getElementById('btn-discard-draft')?.addEventListener('click', () => {
     document.getElementById('sync-discard-confirm')?.classList.remove('hidden');

@@ -3,6 +3,8 @@
 .env.*.local
 data/sync-patches/
 data/.workshop-config.local.json
+data/.workshop-workspace.local.json
+.wrangler/
 node_modules/
 .DS_Store
 Thumbs.db

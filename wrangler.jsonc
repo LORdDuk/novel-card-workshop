@@ -23,7 +23,7 @@
       "persist": true
     }
   }
-  // 如需在页面内永久保存「连接 Notion」与「自定义访问口令」，请绑定一个 KV Namespace：
+  // 绑定 WORKSHOP_KV 后即可永久保存全部卡片、多书目、词典、外观偏好，以及自定义访问口令与「连接 Notion」凭据：
   // "kv_namespaces": [
   //   { "binding": "WORKSHOP_KV", "id": "<YOUR_KV_NAMESPACE_ID>" }
   // ]

@@ -21,12 +21,16 @@ node server.mjs
 
 ## 二、安全机制与页面内改密说明（Fail-Closed）
 
-- **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览本地空库或体验演示沙盒；编辑修改可导出为 `data/sync-patches/patch-*.json`。
+- **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览或本地编辑；运行 `node server.mjs` 时卡片、多书目、词典与外观会自动持久化到已 gitignore 的 `data/.workshop-workspace.local.json`，同时也支持导出 `data/sync-patches/patch-*.json`。
 - **公网域名部署 或 已配置 `NOTION_TOKEN`**：强制要求配置访问口令（初始口令可通过环境变量 `WORKSHOP_PASSWORD` 注入）。若漏配口令，所有数据接口会自动返回 `503` 锁定，杜绝私人设定与 Notion Token 暴露。
+- **Cloudflare KV 云端工作区同步**：当 Worker / Pages 绑定 **`WORKSHOP_KV`** 时，KV 会同时持久保存两类数据：
+  - `workshop:runtime-config:v1`：页面内自定义的 PBKDF2 口令哈希与 AES-256-GCM 加密的 Notion 凭据；
+  - `workshop:workspace:v1`：全量卡片、多书目项目、词典规则与外观设置（带修订号乐观锁冲突检测）。
+  - 首次升级后访问页面若浏览器本地已有未同步草稿，会自动无损迁移上传到 KV。
 - **页面内随时更改口令**：
   - 登录后点击侧栏左下角「**账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。
   - Cloudflare 端需为 Worker / Pages 绑定名为 **`WORKSHOP_KV`** 的 KV Namespace；新口令经 `PBKDF2-SHA256` 单向哈希写入 KV，旧口令与旧设备 Cookie 会立即失效，当前浏览器会话自动无感续签。
-  - 本地运行 `node server.mjs` 时，运行时配置保存在已 gitignore 的 `data/.workshop-config.local.json` 中。
+  - 本地运行 `node server.mjs` 时，运行时配置保存在已 gitignore 的 `data/.workshop-config.local.json` 中，工作区数据保存在 `data/.workshop-workspace.local.json` 中。
 
 ---
 

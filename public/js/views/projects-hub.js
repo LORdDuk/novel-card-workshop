@@ -31,9 +31,9 @@ export function renderProjectsHubView(container, state, actions) {
                 <div class="project-card-title-row">
                   <h2 class="project-card-title">${escapeHtml(proj.title)}</h2>
                   ${isActive ? '<span class="pill-tag is-accent">当前打开</span>' : ''}
-                  <span class="pill-tag">${isPrimary ? '主项目' : '独立本地'}</span>
+                  <span class="pill-tag">${isPrimary ? '主项目' : state.cloudWorkspace ? '云端书目' : '独立本地'}</span>
                 </div>
-                <div class="project-card-sub">${escapeHtml(proj.subtitle || (isPrimary ? '主项目' : '独立本地书目'))}</div>
+                <div class="project-card-sub">${escapeHtml(proj.subtitle || (isPrimary ? '主项目' : state.cloudWorkspace ? '独立云端书目' : '独立本地书目'))}</div>
               </div>
             </div>
           </div>

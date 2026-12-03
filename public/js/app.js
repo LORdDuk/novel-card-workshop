@@ -18,12 +18,18 @@ import {
   createProject,
   deleteProject,
   deriveSealChar,
+  exportFullWorkspace,
   getActiveProjectId,
   getProjectStats,
+  hasMeaningfulLocalWorkspace,
+  hydrateFullWorkspace,
   importProjectFromBundle,
   initProjectRegistry,
+  loadCloudSyncMeta,
   loadProjectData,
   loadProjects,
+  markLocalWorkspaceDirty,
+  saveCloudSyncMeta,
   saveProjectData,
   setActiveProjectId,
   updateProjectMeta
@@ -84,6 +90,14 @@ const appState = {
   liveNotionMode: false,
   authRequired: false,
   canPersist: false,
+  cloudWorkspace: false,
+  workspaceStorage: 'none',
+  cloudSyncStatus: 'idle',
+  cloudRevision: 0,
+  cloudUpdatedAt: null,
+  cloudSyncError: '',
+  cloudConflictWorkspace: null,
+  cloudLastSyncedProjectMap: {},
   passwordSource: 'none',
   notionSource: 'none',
   demoMode: false,
@@ -109,6 +123,182 @@ const appState = {
   graphRuntime: null
 };
 
+let cloudSaveTimer = null;
+let cloudSaveInFlight = false;
+let cloudSaveQueued = false;
+
+function applyServerCapabilities(data) {
+  if (!data || typeof data !== 'object') return;
+  appState.authRequired = Boolean(data.authRequired);
+  appState.canPersist = Boolean(data.canPersist);
+  appState.cloudWorkspace = Boolean(data.cloudWorkspace);
+  appState.workspaceStorage = data.workspaceStorage || 'none';
+  appState.passwordSource = data.passwordSource || appState.passwordSource;
+  appState.notionSource = data.notionSource || appState.notionSource;
+  appState.liveNotionMode = data.mode === 'notion-live';
+}
+
+function recordSyncedProjectMapFromPayload(workspacePayload) {
+  const nextMap = {};
+  const list = Array.isArray(workspacePayload?.projects) ? workspacePayload.projects : [];
+  const pdata = workspacePayload?.projectData || {};
+  for (const proj of list) {
+    if (!proj?.id) continue;
+    const entry = pdata[proj.id];
+    nextMap[proj.id] = {
+      cards: entry?.cards ? cloneCardsMap(entry.cards) : createEmptySnapshot(proj.title).cards,
+      dictionary: entry?.dictionary ? cloneValue(entry.dictionary) : createEmptySnapshot().dictionary
+    };
+  }
+  appState.cloudLastSyncedProjectMap = nextMap;
+}
+
+async function flushCloudWorkspaceSave({ force = false, keepalive = false, manualToast = false } = {}) {
+  if (appState.demoMode || !appState.cloudWorkspace) return false;
+  if (cloudSaveTimer) {
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+  }
+  if (!force && appState.cloudSyncStatus === 'conflict') {
+    return false;
+  }
+  if (cloudSaveInFlight) {
+    cloudSaveQueued = true;
+    return false;
+  }
+
+  cloudSaveInFlight = true;
+  appState.cloudSyncStatus = 'syncing';
+  appState.cloudSyncError = '';
+  renderSidebar();
+
+  try {
+    const workspace = exportFullWorkspace(undefined, {
+      activeProjectId: appState.activeProjectId,
+      baseSnapshot: appState.baseSnapshot,
+      liveNotionMode: appState.liveNotionMode
+    });
+
+    const res = await apiFetch('./api/workspace', {
+      method: 'PUT',
+      keepalive: Boolean(keepalive),
+      body: JSON.stringify({
+        workspace,
+        expectedRevision: appState.cloudRevision,
+        force: Boolean(force)
+      })
+    });
+
+    if (res.ok && res.data) {
+      const rev = Number(res.data.revision ?? res.data.workspace?.revision) || appState.cloudRevision + 1;
+      const updAt = res.data.updatedAt || res.data.workspace?.updatedAt || new Date().toISOString();
+      appState.cloudRevision = rev;
+      appState.cloudUpdatedAt = updAt;
+      appState.cloudSyncStatus = 'synced';
+      appState.cloudSyncError = '';
+      appState.cloudConflictWorkspace = null;
+      recordSyncedProjectMapFromPayload(res.data.workspace || workspace);
+      saveCloudSyncMeta({ revision: rev, updatedAt: updAt, dirty: false });
+      renderSidebar();
+      if (manualToast) {
+        showToast(force ? `已以本机版本覆盖云端（修订 #${rev}）` : `已同步至云端（修订 #${rev}）`);
+      }
+      return true;
+    }
+
+    if (res.status === 409) {
+      appState.cloudSyncStatus = 'conflict';
+      appState.cloudConflictWorkspace = res.data?.workspace || null;
+      appState.cloudSyncError = res.data?.error || '云端在其它设备已有更新版本，请选择以哪一端为准';
+      markLocalWorkspaceDirty(true);
+      renderSidebar();
+      showToast('云端存在更新版本，请点击左下角「同步」处理冲突', true);
+      return false;
+    }
+
+    appState.cloudSyncStatus = 'error';
+    appState.cloudSyncError = res.data?.error || '云端保存失败，改动已暂存本地';
+    markLocalWorkspaceDirty(true);
+    renderSidebar();
+    if (manualToast) showToast(appState.cloudSyncError, true);
+    return false;
+  } catch (err) {
+    appState.cloudSyncStatus = 'error';
+    appState.cloudSyncError = err?.message || '网络异常，改动已暂存本地';
+    markLocalWorkspaceDirty(true);
+    renderSidebar();
+    if (manualToast) showToast(appState.cloudSyncError, true);
+    return false;
+  } finally {
+    cloudSaveInFlight = false;
+    if (cloudSaveQueued) {
+      cloudSaveQueued = false;
+      if (appState.cloudSyncStatus !== 'conflict' && !keepalive) {
+        setTimeout(() => flushCloudWorkspaceSave(), 0);
+      }
+    }
+  }
+}
+
+function scheduleCloudWorkspaceSave({ immediate = false } = {}) {
+  if (appState.demoMode || !appState.cloudWorkspace) return;
+  markLocalWorkspaceDirty(true);
+  if (appState.cloudSyncStatus === 'conflict') {
+    renderSidebar();
+    return;
+  }
+  appState.cloudSyncStatus = 'syncing';
+  appState.cloudSyncError = '';
+  renderSidebar();
+
+  if (cloudSaveTimer) clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(
+    () => {
+      cloudSaveTimer = null;
+      flushCloudWorkspaceSave();
+    },
+    immediate ? 0 : 1200
+  );
+}
+
+async function pullCloudWorkspaceFromServer({ silent = false } = {}) {
+  if (!appState.cloudWorkspace) return false;
+  const res = await apiFetch('./api/workspace', { method: 'GET' });
+  if (!res.ok || !res.data?.exists || !res.data?.workspace) {
+    if (!silent) {
+      showToast(res.data?.error || '云端暂无可拉取的工作区记录', !res.ok);
+    }
+    return false;
+  }
+
+  const ws = res.data.workspace;
+  hydrateFullWorkspace(ws);
+  appState.projects = initProjectRegistry(appState.baseSnapshot);
+  appState.activeProjectId = getActiveProjectId(appState.projects, ws.activeProjectId);
+  appState.cloudRevision = Number(ws.revision) || 0;
+  appState.cloudUpdatedAt = ws.updatedAt || null;
+  appState.cloudSyncStatus = 'synced';
+  appState.cloudSyncError = '';
+  appState.cloudConflictWorkspace = null;
+  recordSyncedProjectMapFromPayload(ws);
+
+  const activeProj = getActiveProject();
+  const fallback = activeProj?.source === 'primary' ? appState.baseSnapshot : null;
+  const loaded = loadProjectData(activeProj, fallback);
+  appState.cards = loaded.cards;
+  appState.dictionary = loaded.dictionary;
+  appState.selectedCard = null;
+  appState.graphRuntime = null;
+
+  syncBrowserUrl();
+  applyActiveAppearance();
+  renderWorkspace();
+  if (!silent) {
+    showToast(`已从云端拉取最新版本（修订 #${appState.cloudRevision}）`);
+  }
+  return true;
+}
+
 function getActiveProject() {
   return (appState.projects || []).find((p) => p.id === appState.activeProjectId) || appState.projects?.[0] || null;
 }
@@ -132,6 +322,7 @@ function persistRealDraftIfNeeded() {
   if (refreshed.length > 0) {
     appState.projects = refreshed;
   }
+  scheduleCloudWorkspaceSave();
 }
 
 function syncBrowserUrl() {
@@ -169,6 +360,14 @@ function applyActiveAppearance() {
 function getCurrentBaseline() {
   if (appState.demoMode) return appState.demoBaseSnapshot;
   const proj = getActiveProject();
+  if (appState.cloudWorkspace && !appState.liveNotionMode) {
+    const syncedEntry = appState.cloudLastSyncedProjectMap[proj?.id];
+    return {
+      ...createEmptySnapshot(proj?.title || '《未命名新作》'),
+      cards: cloneCardsMap(syncedEntry?.cards || createEmptySnapshot().cards),
+      dictionary: cloneValue(syncedEntry?.dictionary || createEmptySnapshot().dictionary)
+    };
+  }
   if (!proj || proj.id === DEFAULT_PROJECT_ID || proj.source === 'primary') {
     return appState.baseSnapshot;
   }
@@ -234,6 +433,7 @@ function switchProject(projectId, targetView = 'overview') {
   applyActiveAppearance();
   showToast(`已切换至 ${target.title}`);
   renderWorkspace();
+  scheduleCloudWorkspaceSave();
 }
 
 function openCreateProjectFlow() {
@@ -246,6 +446,7 @@ function openCreateProjectFlow() {
         const created = createProject({ title, seal, subtitle });
         appState.projects = loadProjects();
         switchProject(created.id, 'overview');
+        scheduleCloudWorkspaceSave();
         showToast(`已创建并进入新项目：${created.title}`);
       } catch (err) {
         showToast(err.message || '新建项目失败', true);
@@ -266,6 +467,7 @@ function openEditProjectFlow(projectId) {
         appState.projects = loadProjects();
         showToast('项目信息已保存');
         renderWorkspace();
+        scheduleCloudWorkspaceSave();
       } catch (err) {
         showToast(err.message || '保存项目失败', true);
       }
@@ -283,6 +485,7 @@ function deleteProjectFlow(projectId) {
     } else {
       renderWorkspace();
     }
+    scheduleCloudWorkspaceSave();
     showToast('已删除项目');
   } catch (err) {
     showToast(err.message || '无法删除项目', true);
@@ -321,6 +524,7 @@ async function importProjectFromFile(file) {
     const res = importProjectFromBundle(raw);
     appState.projects = loadProjects();
     switchProject(res.project.id, 'overview');
+    scheduleCloudWorkspaceSave();
     showToast(`已导入「${res.project.title}」（共 ${res.totalCards} 张卡片）`);
   } catch (err) {
     showToast(err.message || '导入失败，请检查 JSON 文件格式', true);
@@ -416,24 +620,53 @@ function renderSidebar() {
   subtitleEl.textContent = appState.demoMode
     ? '示例沙盒'
     : isLocalProj
-      ? '独立本地书目'
+      ? appState.cloudWorkspace
+        ? '独立云端书目'
+        : '独立本地书目'
       : '主项目';
 
   demoBtn.classList.toggle('hidden', !appState.demoMode);
+  modeLabelEl.className = 'mode-caption';
   if (appState.demoMode) {
     demoBtn.classList.add('is-active');
     demoBtn.setAttribute('aria-pressed', 'true');
     demoLabel.textContent = '退出演示沙盒';
+    modeLabelEl.title = '';
     modeLabelEl.textContent = '演示沙盒 · 仅内存预览';
   } else {
     demoBtn.classList.remove('is-active');
     demoBtn.setAttribute('aria-pressed', 'false');
     demoLabel.textContent = '演示沙盒';
-    modeLabelEl.textContent = isLocalProj
-      ? '独立本地书目 · 浏览器保存'
-      : appState.liveNotionMode
-        ? 'Notion 权威源 · 直连'
-        : '本地库 · 快照模式';
+    if (appState.cloudWorkspace) {
+      const prefix = appState.workspaceStorage === 'cloudflare-kv' ? 'Cloudflare 云端' : '本地文件';
+      modeLabelEl.classList.add('is-clickable');
+      modeLabelEl.title = '点击打开云端同步与差分审阅';
+      if (appState.cloudSyncStatus === 'syncing') {
+        modeLabelEl.classList.add('is-syncing');
+        modeLabelEl.textContent = `${prefix} · 同步中…`;
+      } else if (appState.cloudSyncStatus === 'conflict') {
+        modeLabelEl.classList.add('is-conflict');
+        modeLabelEl.textContent = `${prefix}冲突 · 点同步处理`;
+      } else if (appState.cloudSyncStatus === 'error') {
+        modeLabelEl.classList.add('is-error');
+        modeLabelEl.textContent = `${prefix}待重试 · 已暂存本地`;
+      } else {
+        modeLabelEl.classList.add('is-synced');
+        modeLabelEl.textContent =
+          !isLocalProj && appState.liveNotionMode
+            ? 'Notion 权威源 · 直连（云端兜底）'
+            : isLocalProj
+              ? `${prefix}书目 · 已同步`
+              : `${prefix}库 · 已同步`;
+      }
+    } else {
+      modeLabelEl.title = '';
+      modeLabelEl.textContent = isLocalProj
+        ? '独立本地书目 · 浏览器保存'
+        : appState.liveNotionMode
+          ? 'Notion 权威源 · 直连'
+          : '本地库 · 快照模式';
+    }
   }
 
   renderProjectSwitcherPopover();
@@ -823,11 +1056,7 @@ function openAccountDialog(initialTab = 'notion') {
     onNotionUpdated: async () => {
       const me = await apiFetch('./api/auth/me', { method: 'GET' });
       if (me.ok && me.data) {
-        appState.authRequired = Boolean(me.data.authRequired);
-        appState.canPersist = Boolean(me.data.canPersist);
-        appState.passwordSource = me.data.passwordSource || appState.passwordSource;
-        appState.notionSource = me.data.notionSource || 'none';
-        appState.liveNotionMode = me.data.mode === 'notion-live';
+        applyServerCapabilities(me.data);
       }
 
       const prevCount = CARD_TYPES.reduce((sum, t) => sum + (appState.cards[t.key]?.length || 0), 0);
@@ -844,6 +1073,7 @@ function openAccountDialog(initialTab = 'notion') {
             appState.cards = cloneCardsMap(appState.baseSnapshot.cards);
             appState.dictionary = cloneValue(appState.baseSnapshot.dictionary);
             clearProjectOverlay(activeProj.id);
+            scheduleCloudWorkspaceSave({ immediate: true });
           }
         }
       }
@@ -861,6 +1091,15 @@ function openSyncDialog() {
     liveNotionMode: appState.liveNotionMode,
     isLocalProject: isLocalProj,
     projectTitle: getActiveProjectTitle(),
+    cloudWorkspace: appState.cloudWorkspace,
+    workspaceStorage: appState.workspaceStorage,
+    cloudSyncStatus: appState.cloudSyncStatus,
+    cloudRevision: appState.cloudRevision,
+    cloudUpdatedAt: appState.cloudUpdatedAt,
+    cloudSyncError: appState.cloudSyncError,
+    onSaveCloudNow: () => flushCloudWorkspaceSave({ manualToast: true }),
+    onPullCloud: () => pullCloudWorkspaceFromServer(),
+    onForcePushCloud: () => flushCloudWorkspaceSave({ force: true, manualToast: true }),
     patch,
     onOpenNotionConfig: () => openAccountDialog('notion'),
     onExportProject: activeProj ? () => exportProjectBackup(activeProj.id) : null,
@@ -895,10 +1134,13 @@ function openSyncDialog() {
       appState.dictionary = cloneValue(base.dictionary);
       appState.selectedCard = null;
       if (!appState.demoMode && activeProj) {
-        if (isLocalProj) {
+        if (isLocalProj || (appState.cloudWorkspace && !appState.liveNotionMode)) {
           saveProjectData(activeProj.id, appState.cards, appState.dictionary);
         } else {
           clearProjectOverlay(activeProj.id);
+        }
+        if (appState.cloudWorkspace) {
+          scheduleCloudWorkspaceSave({ immediate: true });
         }
       }
       showToast('已丢弃本地未同步修改');
@@ -916,7 +1158,10 @@ function openSyncDialog() {
       if (res.data.mode === 'notion-live' && res.data.snapshot) {
         appState.baseSnapshot = res.data.snapshot;
         appState.cards = cloneCardsMap(res.data.snapshot.cards);
-        if (activeProj) clearProjectOverlay(activeProj.id);
+        if (activeProj) {
+          clearProjectOverlay(activeProj.id);
+          scheduleCloudWorkspaceSave({ immediate: true });
+        }
         showToast('已成功同步到 Notion 权威源');
         renderWorkspace();
         return true;
@@ -1008,21 +1253,25 @@ function bindGlobalEvents() {
       onChangeGlobal: (nextGlobal) => {
         saveGlobalAppearance(nextGlobal);
         applyActiveAppearance();
+        scheduleCloudWorkspaceSave();
       },
       onChangeProject: (nextProj) => {
         if (!activeProj?.id) return;
         saveProjectAppearance(activeProj.id, nextProj);
         applyActiveAppearance();
+        scheduleCloudWorkspaceSave();
       },
       onClearProjectOverride: () => {
         if (!activeProj?.id) return;
         clearProjectAppearance(activeProj.id);
         applyActiveAppearance();
+        scheduleCloudWorkspaceSave();
         showToast('已取消本书独立皮肤，恢复跟随全局');
       },
       onResetGlobal: () => {
         saveGlobalAppearance(DEFAULT_APPEARANCE);
         applyActiveAppearance();
+        scheduleCloudWorkspaceSave();
         showToast('已恢复默认纸墨外观');
       }
     });
@@ -1046,9 +1295,22 @@ function bindGlobalEvents() {
     openSyncDialog();
   });
 
+  document.getElementById('mode-label')?.addEventListener('click', () => {
+    if (!appState.cloudWorkspace || appState.demoMode) return;
+    setProjectSwitcherOpen(false);
+    setMobileMenuOpen(false);
+    openSyncDialog();
+  });
+
   document.getElementById('btn-logout').addEventListener('click', async () => {
     await apiFetch('./api/auth/logout', { method: 'POST' });
     window.location.reload();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && cloudSaveTimer && !appState.demoMode && appState.cloudWorkspace) {
+      flushCloudWorkspaceSave({ keepalive: true });
+    }
   });
 
   document.addEventListener('keydown', (e) => {
@@ -1076,11 +1338,7 @@ async function bootstrap() {
   const authMsg = document.getElementById('auth-message');
   const authErr = document.getElementById('auth-error');
 
-  appState.authRequired = Boolean(authCheck.data?.authRequired);
-  appState.canPersist = Boolean(authCheck.data?.canPersist);
-  appState.passwordSource = authCheck.data?.passwordSource || 'none';
-  appState.notionSource = authCheck.data?.notionSource || 'none';
-  appState.liveNotionMode = authCheck.data?.mode === 'notion-live';
+  applyServerCapabilities(authCheck.data);
 
   if (authCheck.data?.misconfigured) {
     authScreen.classList.remove('hidden');
@@ -1108,11 +1366,7 @@ async function bootstrap() {
       authScreen.classList.add('hidden');
       const refreshedMe = await apiFetch('./api/auth/me', { method: 'GET' });
       if (refreshedMe.ok && refreshedMe.data) {
-        appState.authRequired = Boolean(refreshedMe.data.authRequired);
-        appState.canPersist = Boolean(refreshedMe.data.canPersist);
-        appState.passwordSource = refreshedMe.data.passwordSource || appState.passwordSource;
-        appState.notionSource = refreshedMe.data.notionSource || appState.notionSource;
-        appState.liveNotionMode = refreshedMe.data.mode === 'notion-live';
+        applyServerCapabilities(refreshedMe.data);
       }
       await initWorkspace();
     });
@@ -1124,6 +1378,55 @@ async function bootstrap() {
 
 async function initWorkspace() {
   await loadRealSnapshot(false);
+
+  let startupFlushMode = null;
+  let startupConflictToast = false;
+
+  if (appState.cloudWorkspace) {
+    const cloudRes = await apiFetch('./api/workspace', { method: 'GET' });
+    const localMeta = loadCloudSyncMeta();
+
+    if (cloudRes.ok && cloudRes.data?.exists && cloudRes.data?.workspace) {
+      const ws = cloudRes.data.workspace;
+      const cloudRev = Number(ws.revision) || 0;
+
+      if (!localMeta.dirty) {
+        hydrateFullWorkspace(ws);
+        appState.cloudRevision = cloudRev;
+        appState.cloudUpdatedAt = ws.updatedAt || null;
+        appState.cloudSyncStatus = 'synced';
+        appState.cloudSyncError = '';
+        appState.cloudConflictWorkspace = null;
+        recordSyncedProjectMapFromPayload(ws);
+      } else if (cloudRev === localMeta.revision) {
+        appState.cloudRevision = cloudRev;
+        appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
+        recordSyncedProjectMapFromPayload(ws);
+        startupFlushMode = 'catchup';
+      } else {
+        appState.cloudRevision = localMeta.revision;
+        appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
+        appState.cloudSyncStatus = 'conflict';
+        appState.cloudConflictWorkspace = ws;
+        appState.cloudSyncError = `本机保留了基于修订 #${localMeta.revision} 的离线修改，云端目前已更新至 #${cloudRev}。`;
+        recordSyncedProjectMapFromPayload(ws);
+        startupConflictToast = true;
+      }
+    } else if (cloudRes.ok) {
+      appState.projects = initProjectRegistry(appState.baseSnapshot);
+      if (hasMeaningfulLocalWorkspace()) {
+        appState.cloudRevision = 0;
+        startupFlushMode = 'migrate';
+      } else {
+        appState.cloudRevision = 0;
+        appState.cloudSyncStatus = 'synced';
+      }
+    } else {
+      appState.cloudSyncStatus = 'error';
+      appState.cloudSyncError = cloudRes.data?.error || '读取云端工作区失败，暂时使用本机缓存';
+    }
+  }
+
   appState.projects = initProjectRegistry(appState.baseSnapshot);
 
   const params = new URLSearchParams(window.location.search);
@@ -1147,6 +1450,15 @@ async function initWorkspace() {
     appState.activeView = 'projects';
   }
   renderWorkspace();
+
+  if (startupConflictToast) {
+    showToast('检测到云端与本机存在未同步冲突，请点击左下角状态栏处理', true);
+  } else if (startupFlushMode) {
+    const ok = await flushCloudWorkspaceSave();
+    if (ok && startupFlushMode === 'migrate') {
+      showToast('已将本地数据同步至云端');
+    }
+  }
 }
 
 bootstrap();

@@ -14,6 +14,7 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const SNAPSHOT_PATH = path.join(__dirname, 'data', 'notion-snapshot.json');
 const PATCHES_DIR = path.join(__dirname, 'data', 'sync-patches');
 const LOCAL_CONFIG_PATH = path.join(__dirname, 'data', '.workshop-config.local.json');
+const LOCAL_WORKSPACE_PATH = path.join(__dirname, 'data', '.workshop-workspace.local.json');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -67,19 +68,20 @@ async function saveLocalPatch(patch) {
   return `data/sync-patches/${filename}`;
 }
 
-function createLocalRuntimeConfigStore() {
+function createLocalJsonStore(filePath, extra = {}) {
   return {
+    ...extra,
     async get() {
       try {
-        const raw = await fs.readFile(LOCAL_CONFIG_PATH, 'utf8');
+        const raw = await fs.readFile(filePath, 'utf8');
         return JSON.parse(raw);
       } catch {
         return null;
       }
     },
-    async put(config) {
-      await fs.mkdir(path.dirname(LOCAL_CONFIG_PATH), { recursive: true });
-      await fs.writeFile(LOCAL_CONFIG_PATH, JSON.stringify(config, null, 2), 'utf8');
+    async put(doc) {
+      await fs.mkdir(path.dirname(filePath), { recursive: true });
+      await fs.writeFile(filePath, JSON.stringify(doc, null, 2), 'utf8');
     }
   };
 }
@@ -172,7 +174,8 @@ async function serveStatic(reqUrl, res) {
 
 export async function createWorkshopServer(customEnv = null) {
   const env = customEnv || (await loadDotEnvLocal());
-  const runtimeConfigStore = createLocalRuntimeConfigStore();
+  const runtimeConfigStore = createLocalJsonStore(LOCAL_CONFIG_PATH);
+  const workspaceStore = createLocalJsonStore(LOCAL_WORKSPACE_PATH, { kind: 'local-file' });
 
   return http.createServer(async (req, res) => {
     const host = req.headers.host || '127.0.0.1';
@@ -184,7 +187,8 @@ export async function createWorkshopServer(customEnv = null) {
         const webRes = await handleApiRequest(webReq, env, {
           readLocalSnapshot,
           saveLocalPatch,
-          runtimeConfigStore
+          runtimeConfigStore,
+          workspaceStore
         });
         await sendWebResponse(res, webRes);
       } catch (err) {

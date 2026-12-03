@@ -108,7 +108,9 @@ export function openAccountModal({
       ? n.source === 'runtime'
         ? '页面已保存 · 直连启用中'
         : '环境变量 · 直连启用中'
-      : '未连接 · 当前使用本地快照';
+      : state.canPersist
+        ? '未连接 · 当前使用云端 KV 存储'
+        : '未连接 · 当前使用本地快照';
 
     const persistWarningHtml = !state.canPersist
       ? `<div class="inline-alert"><strong>仅支持只读预览与测试：</strong>当前部署未挂载持久化存储（如 Cloudflare KV <code>WORKSHOP_KV</code>），无法把 Notion 凭据长期保存到云端；若使用本地 <code>node server.mjs</code> 则可直接保存。</div>`

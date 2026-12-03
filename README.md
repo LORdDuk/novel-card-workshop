@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Release-v1.1.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.1.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/Release-v1.2.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.2.0" /></a>
 </p>
 
 <p>
@@ -101,10 +101,11 @@
 
 ---
 
-## 数据同步与安全（可选 Notion）
+## 数据同步与安全（Cloudflare KV 云端同步 + 可选 Notion）
 
-- **纯本地离线创作**：无需配置任何环境变量，浏览器自动保存所有卡片、草稿与书目设置，支持导出 Field-level Diff 变更清单与补丁包。
-- **页面内手动连接 Notion**：在侧栏左下角打开「**账户与集成 → 连接 Notion**」，输入 Integration Token 并粘贴 7 个数据库 ID 或完整 Notion 链接（自动提取 UUID），可逐库实时「测试连接」检查授权状态并保存启用；密钥经 `AES-256-GCM` 加密持久化，接口绝不向前端回传明文 Token。
+- **Cloudflare KV 全量云端同步（零依赖跨设备持久化）**：只要部署时绑定 `WORKSHOP_KV`（或本地运行 `node server.mjs`），全部卡片、多书目、词典规则与外观字体偏好均会自动防抖同步至服务端持久化存储，并在多设备并发编辑时通过修订号乐观锁拦截冲突（支持弹窗一键「以本机覆盖云端」或「从云端拉取最新」）；不连接 Notion 也能安心跨设备创作，清浏览器缓存不丢数据。
+- **纯静态/离线创作兼容**：未挂载 KV 时仍自动回退至浏览器本地保存，并支持导出 Field-level Diff 变更清单与补丁包。
+- **页面内手动连接 Notion**：在侧栏左下角打开「**账户与集成 → 连接 Notion**」，输入 Integration Token 并粘贴 7 个数据库 ID 或完整 Notion 链接（自动提取 UUID），可逐库实时「测试连接」检查授权状态并保存启用；密钥经 `AES-256-GCM` 加密持久化，接口绝不向前端回传明文 Token，且仍可与 KV 多书目云端兜底兼容共存。
 - **页面内修改登录口令**：可在「**账户与集成 → 账户与口令**」随时更改访问口令或一键随机生成 20 位强口令；口令通过 `PBKDF2-SHA256` 单向哈希保存，改密后自动轮换会话纪元并失效其它设备上的旧 Cookie，同时保持当前浏览器免重登续签。
 - **Fail-Closed 安全守卫**：一旦部署到公网域名或启用 `NOTION_TOKEN`，强制要求配置访问口令（使用 Web Crypto HMAC-SHA256 Cookie 鉴权；若漏配口令接口将自动 `503` 锁定，防止未授权读取）。
 
@@ -123,7 +124,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v1.1.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v1.2.0.zip 后进入目录
 node server.mjs
 ```
 

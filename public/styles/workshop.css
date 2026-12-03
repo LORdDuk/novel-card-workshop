@@ -3921,3 +3921,89 @@ summary,
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------------- 云端工作区同步状态与弹窗卡片 ---------------- */
+
+.mode-caption.is-clickable {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  margin-top: 2px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.mode-caption.is-clickable:hover {
+  color: var(--ink);
+  background: var(--nav-active);
+}
+
+.mode-caption.is-syncing {
+  color: var(--ink-body);
+}
+
+.mode-caption.is-synced {
+  color: var(--tone-locked-ink, var(--ink-muted));
+}
+
+.mode-caption.is-conflict,
+.mode-caption.is-error {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.cloud-sync-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.cloud-sync-card.is-conflict {
+  border-color: var(--accent);
+}
+
+.cloud-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-sync-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-sync-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.cloud-sync-meta {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.cloud-sync-pill.is-synced {
+  color: var(--tone-locked-ink, var(--ink));
+}
+
+.cloud-sync-pill.is-conflict,
+.cloud-sync-pill.is-error {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.cloud-sync-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

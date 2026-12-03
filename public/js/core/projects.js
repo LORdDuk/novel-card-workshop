@@ -2,23 +2,29 @@
  * 多项目（多本书）注册表与独立本地存储管理（零外部依赖，可在浏览器与 Node 单测中运行）
  */
 
+import { GLOBAL_APPEARANCE_KEY, LEGACY_THEME_KEY, projectAppearanceKey } from './appearance.js';
 import { CARD_TYPES, createEmptySnapshot } from './schema.js';
 import { cloneCardsMap, cloneValue } from './store.js';
 
 export const DEFAULT_PROJECT_ID = 'proj_default';
 export const PROJECTS_INDEX_KEY = 'ha_workshop_projects_v1';
 export const ACTIVE_PROJECT_KEY = 'ha_workshop_active_project_v1';
+export const CLOUD_SYNC_META_KEY = 'ha_workshop_cloud_meta_v1';
+
+const PROJ_CARDS_PREFIX = 'ha_workshop_proj_cards_';
+const PROJ_DICT_PREFIX = 'ha_workshop_proj_dict_';
+const PROJ_APPEARANCE_PREFIX = 'ha_workshop_proj_appearance_';
 
 const LEGACY_DRAFT_KEY = 'ha_workshop_real_draft_v2';
 const LEGACY_DICT_KEY = 'ha_workshop_real_dict_v2';
 const LEGACY_TITLE_KEY = 'ha_workshop_custom_title_v1';
 
 export function projectCardsKey(id) {
-  return `ha_workshop_proj_cards_${id}`;
+  return `${PROJ_CARDS_PREFIX}${id}`;
 }
 
 export function projectDictKey(id) {
-  return `ha_workshop_proj_dict_${id}`;
+  return `${PROJ_DICT_PREFIX}${id}`;
 }
 
 function resolveStorage(storage) {
@@ -221,7 +227,7 @@ export function clearProjectOverlay(projectId, storage) {
   if (!projectId) return;
   safeRemove(storage, projectCardsKey(projectId));
   safeRemove(storage, projectDictKey(projectId));
-  safeRemove(storage, `ha_workshop_proj_appearance_${projectId}`);
+  safeRemove(storage, projectAppearanceKey(projectId));
 }
 
 export function createProject({ title, seal = '', subtitle = '' }, storage) {
@@ -363,4 +369,208 @@ export function importProjectFromBundle(rawJson, storage) {
   saveProjectData(project.id, cloneValue(cards), dictionary, storage);
 
   return { project, totalCards };
+}
+
+export function loadCloudSyncMeta(storage) {
+  const parsed = parseJsonSafe(safeGet(storage, CLOUD_SYNC_META_KEY));
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { revision: 0, updatedAt: null, dirty: false };
+  }
+  return {
+    revision: Number(parsed.revision) || 0,
+    updatedAt: parsed.updatedAt ? String(parsed.updatedAt) : null,
+    dirty: Boolean(parsed.dirty)
+  };
+}
+
+export function saveCloudSyncMeta(meta, storage) {
+  const next = {
+    revision: Number(meta?.revision) || 0,
+    updatedAt: meta?.updatedAt ? String(meta.updatedAt) : null,
+    dirty: Boolean(meta?.dirty)
+  };
+  safeSet(storage, CLOUD_SYNC_META_KEY, JSON.stringify(next));
+  return next;
+}
+
+export function markLocalWorkspaceDirty(dirty = true, storage) {
+  const current = loadCloudSyncMeta(storage);
+  return saveCloudSyncMeta({ ...current, dirty: Boolean(dirty) }, storage);
+}
+
+/**
+ * 打包本地多项目索引、各书目卡片与词典及外观偏好，用于全量同步至云端
+ */
+export function exportFullWorkspace(
+  storage,
+  { activeProjectId = null, baseSnapshot = null, liveNotionMode = false } = {}
+) {
+  let projects = loadProjects(storage);
+  if (projects.length === 0) {
+    projects = initProjectRegistry(baseSnapshot, storage);
+  }
+  const resolvedActiveId = getActiveProjectId(projects, activeProjectId, storage);
+
+  const projectData = {};
+  const overrides = {};
+
+  for (const proj of projects) {
+    const rawCards = parseJsonSafe(safeGet(storage, projectCardsKey(proj.id)));
+    const rawDict = parseJsonSafe(safeGet(storage, projectDictKey(proj.id)));
+    const hasOverlay = Boolean(
+      (rawCards && typeof rawCards === 'object' && !Array.isArray(rawCards)) ||
+        (rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict))
+    );
+
+    if (liveNotionMode && proj.source === 'primary' && !hasOverlay) {
+      projectData[proj.id] = null;
+    } else {
+      const fallback = proj.source === 'primary' ? baseSnapshot : null;
+      const loaded = loadProjectData(proj, fallback, storage);
+      projectData[proj.id] = {
+        cards: loaded.cards,
+        dictionary: loaded.dictionary
+      };
+    }
+
+    const rawOverride = parseJsonSafe(safeGet(storage, projectAppearanceKey(proj.id)));
+    if (rawOverride && typeof rawOverride === 'object' && !Array.isArray(rawOverride)) {
+      overrides[proj.id] = rawOverride;
+    }
+  }
+
+  const rawGlobal = parseJsonSafe(safeGet(storage, GLOBAL_APPEARANCE_KEY));
+  const globalAppearance =
+    rawGlobal && typeof rawGlobal === 'object' && !Array.isArray(rawGlobal) ? rawGlobal : null;
+
+  return {
+    version: 1,
+    activeProjectId: resolvedActiveId,
+    projects: cloneValue(projects),
+    projectData,
+    appearance: {
+      global: globalAppearance,
+      overrides
+    }
+  };
+}
+
+/**
+ * 判断浏览器本地是否已存在用户主动创建/编辑过的实质内容（用于首次迁移上云判定）
+ */
+export function hasMeaningfulLocalWorkspace(storage) {
+  if (safeGet(storage, LEGACY_DRAFT_KEY) || safeGet(storage, LEGACY_DICT_KEY) || safeGet(storage, LEGACY_TITLE_KEY)) {
+    return true;
+  }
+  if (safeGet(storage, GLOBAL_APPEARANCE_KEY) || safeGet(storage, LEGACY_THEME_KEY)) {
+    return true;
+  }
+
+  const projects = loadProjects(storage);
+  if (projects.length > 1) return true;
+
+  for (const proj of projects) {
+    if (proj.id === DEFAULT_PROJECT_ID && proj.title && proj.title !== '《未命名新作》') {
+      return true;
+    }
+    if (safeGet(storage, projectAppearanceKey(proj.id))) {
+      return true;
+    }
+    const loaded = loadProjectData(proj, null, storage);
+    const cardCount = CARD_TYPES.reduce((sum, t) => sum + (loaded.cards[t.key]?.length || 0), 0);
+    if (cardCount > 0) return true;
+
+    const dict = loaded.dictionary || {};
+    if (
+      (dict.realms?.length || 0) > 0 ||
+      (dict.volumes?.length || 0) > 0 ||
+      (dict.worldTracks?.length || 0) > 0 ||
+      (dict.tabooWords?.length || 0) > 0
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * 用云端返回的工作区文档全量水合浏览器本地存储，并清理已删除书目的残留键
+ */
+export function hydrateFullWorkspace(workspaceDoc, storage) {
+  if (!workspaceDoc || typeof workspaceDoc !== 'object' || !Array.isArray(workspaceDoc.projects)) {
+    throw new Error('云端工作区文档格式无效');
+  }
+
+  const projects = cloneValue(workspaceDoc.projects).filter((p) => p && typeof p === 'object' && p.id);
+  const incomingIds = new Set(projects.map((p) => p.id));
+
+  for (const oldProj of loadProjects(storage)) {
+    if (!incomingIds.has(oldProj.id)) {
+      clearProjectOverlay(oldProj.id, storage);
+    }
+  }
+
+  const s = resolveStorage(storage);
+  if (s && typeof s.length === 'number' && typeof s.key === 'function') {
+    const staleKeys = [];
+    for (let i = 0; i < s.length; i += 1) {
+      const k = s.key(i);
+      if (!k) continue;
+      for (const prefix of [PROJ_CARDS_PREFIX, PROJ_DICT_PREFIX, PROJ_APPEARANCE_PREFIX]) {
+        if (k.startsWith(prefix)) {
+          const projId = k.slice(prefix.length);
+          if (!incomingIds.has(projId)) staleKeys.push(k);
+        }
+      }
+    }
+    for (const k of staleKeys) {
+      safeRemove(storage, k);
+    }
+  }
+
+  saveProjects(projects, storage);
+  getActiveProjectId(projects, workspaceDoc.activeProjectId || null, storage);
+
+  const pdataMap =
+    workspaceDoc.projectData && typeof workspaceDoc.projectData === 'object' ? workspaceDoc.projectData : {};
+  for (const proj of projects) {
+    const entry = pdataMap[proj.id];
+    if (entry === null) {
+      safeRemove(storage, projectCardsKey(proj.id));
+      safeRemove(storage, projectDictKey(proj.id));
+    } else if (entry && typeof entry === 'object') {
+      safeSet(storage, projectCardsKey(proj.id), JSON.stringify(cloneCardsMap(entry.cards || {})));
+      safeSet(storage, projectDictKey(proj.id), JSON.stringify(normalizeDictionary(entry.dictionary || {})));
+    }
+  }
+
+  const appearance =
+    workspaceDoc.appearance && typeof workspaceDoc.appearance === 'object' ? workspaceDoc.appearance : {};
+  if (appearance.global && typeof appearance.global === 'object' && !Array.isArray(appearance.global)) {
+    safeSet(storage, GLOBAL_APPEARANCE_KEY, JSON.stringify(appearance.global));
+  } else {
+    safeRemove(storage, GLOBAL_APPEARANCE_KEY);
+    safeRemove(storage, LEGACY_THEME_KEY);
+  }
+
+  const overrides =
+    appearance.overrides && typeof appearance.overrides === 'object' ? appearance.overrides : {};
+  for (const proj of projects) {
+    const ov = overrides[proj.id];
+    if (ov && typeof ov === 'object' && !Array.isArray(ov)) {
+      safeSet(storage, projectAppearanceKey(proj.id), JSON.stringify(ov));
+    } else {
+      safeRemove(storage, projectAppearanceKey(proj.id));
+    }
+  }
+
+  return saveCloudSyncMeta(
+    {
+      revision: Number(workspaceDoc.revision) || 0,
+      updatedAt: workspaceDoc.updatedAt || null,
+      dirty: false
+    },
+    storage
+  );
 }
