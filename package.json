@@ -1,7 +1,7 @@
 {
   "name": "novel-card-workshop",
   "version": "1.0.0",
-  "description": "Novel Card Workshop — 零外部依赖的纸墨极简小说设定与双轨排章卡片工坊（多书隔离 / 分层关系图谱 / 9 款主题与 6 套文学字体 / 可选 Notion 同步）",
+  "description": "纸墨极简、零依赖的长篇小说卡片工坊 — 7 类设定卡、双轨排章、四透镜关系图谱、多书隔离与 9 套护眼主题 | Zero-dependency novel worldbuilding & plotting workbench",
   "license": "MIT",
   "repository": "https://github.com/LORdDuk/novel-card-workshop",
   "keywords": [

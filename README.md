@@ -1,89 +1,159 @@
-# 小说卡片工坊（Novel Card Workshop）
+<div align="center">
 
-> **零外部依赖 · 纸墨极简 · 支持本地多书隔离与可选 Notion 同步的长篇小说世界观/架构工作台**
+# 小说卡片工坊 · Novel Card Workshop
 
-无需打包构建、无需 `npm install`（零 `node_modules`），仅需 **Node.js ≥ 20** 即可在本地启动，也可直接托管至 **Vercel / Cloudflare Pages / Netlify**。
+**纸墨极简、零外部依赖的长篇小说世界观设计与双轨排章工作台**
+
+<sub>Zero-dependency, paper-and-ink novel worldbuilding, multi-book management &amp; dual-track plotting workbench</sub>
+
+<p>
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
+  <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/Release-v1.0.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.0.0" /></a>
+</p>
+
+<p>
+  <a href="#界面预览">界面预览</a> &nbsp;·&nbsp;
+  <a href="#核心功能">核心功能</a> &nbsp;·&nbsp;
+  <a href="#外观与字体">外观与字体</a> &nbsp;·&nbsp;
+  <a href="#快速开始">快速开始</a> &nbsp;·&nbsp;
+  <a href="#部署指南">部署指南</a>
+</p>
+
+<br />
+
+<img src="./docs/screenshots/overview-light.png" alt="首页总览与架构诊断" width="880" />
+
+<p><sub>首页总览：定稿成熟度分布、7 类设定档案盘点与结构缺口自动诊断（内置纯虚构演示沙盒《潮汐纪事》）</sub></p>
+
+</div>
 
 ---
 
-## 核心特性
+## 为什么做这个工具
 
-1. **首页总览与架构诊断**
-   - 实时统计七类核心设定维度与定稿成熟度（`已锁定 / 暂定草案 / 孵化与待拍板`），自动排查未绑定回收节拍的伏笔、双面暗桩角色、避讳词命中与 0 关联孤立卡片。
-2. **七类高弹性设定卡片 + 全页双栏档案**
-   - 涵盖 `角色`、`阵营`、`势力`、`地域与地图`、`器物与规则`、`章节与节拍`、`伏笔与待定`；支持内联编辑、结构化模板注入、自由扩充词典选项、避讳词实时检测以及「显示/隐藏私有笔记」开关。
-3. **四大结构工作台**
-   - **双轨排章板**：将「叙述拍序（写给读者看的顺序，支持拖拽与键盘排序）」与「世界内时间锚点（故事发生的真实时间）」解耦管理。
-   - **势力 × 阵营矩阵**：按阵营纵览下属势力与潜在冲突，显式标记「表面阵营 ≠ 实际阵营」的双面暗桩。
-   - **四透镜分层关系图谱**：提供 `权力与人物`、`人物与舞台`、`剧情与伏笔`、`单卡透视` 四重视角与右侧检视栏，暗桩虚线绕行不遮挡卡片文字，默认隐藏交叉线标签并在悬停/点击时按需显现。
-   - **伏笔雷达**：按闭环进度汇总全书悬念与信息差，标出尚未绑定回收节拍的悬空伏笔。
-4. **多书并行管理与隔离存储**
-   - 支持同时创建或导入多部小说项目，每本书拥有独立的卡片库、界域/分卷/时间线词典、避讳词库与整本 JSON 导入导出能力，互不串库。
-5. **外观与字体中心（支持全局 + 单书独立换肤）**
-   - **9 款主题**：`生宣朱砂`、`羊皮旧卷`、`豆沙护眼`、`霜雪青灰`、`蔷薇晨雾`、`炭墨夜读`、`暮林深翠`、`极夜深蓝`、`暮色松烟`。
-   - **5 种纯 CSS 背景质感**：`素面纯色`、`细腻宣纸纹`、`建筑点阵`、`稿纸方格`、`横线信笺`。
-   - **6 套中文字体**：`思源书卷`、`霞鹜文楷`（按需加载）、`全宋出版`、`古籍仿宋`（按需加载 + 系统仿宋）、`手稿楷体`、`极简无衬线`，支持 3 档阅读字号与逐书独立皮肤设置。
-6. **可选 Notion 同步与 Fail-Closed 安全守卫**
-   - 纯本地零配置即可直接创作；配置 `NOTION_TOKEN` 与 7 个数据库 ID 后可增量同步到 Notion，并在公网或开启 Notion 直连时强制开启 HMAC-SHA256 口令鉴权。
+写长篇群像或悬疑题材时，传统文档和大纲工具常常卡在三个痛点上：
+
+- **人物「明面身份」与「真实立场」混为一谈** —— 内鬼与暗桩改一处容易全篇穿帮；工坊将**表面阵营**与**实际阵营**结构化拆开，并在矩阵与图谱里自动高亮。
+- **「写给读者看的顺序」与「世界真实时间线」打架** —— 倒叙、插叙与多重视角一旦增多极难维护；双轨排章板将可拖拽的**叙事拍序**与**世界内时间锚点**解耦。
+- **伏笔挖坑易、连载后期回收难** —— 不依赖黑盒 AI 猜正文，直接通过「埋设节拍 ↔ 回收节拍」硬核账本实时标出未闭环的悬念与 0 关联孤立卡片。
+
+同时，整个项目坚持 **零构建步骤、零第三方 `npm` 依赖（无 `node_modules`）、纸墨克制审美**，打开即可专注创作。
+
+---
+
+## 核心功能
+
+### 1. 七类高弹性设定卡片 + 全页双栏档案
+
+每张设定卡采用左栏深度陈述、右栏结构化元数据与跨卡关联的双栏排版，支持内联新建词典选项、自定义避讳词实时检测，以及一键切换「**显示 / 隐藏私有笔记**」（便于截图分享公开设定而不泄露剧透）：
+
+| 卡片维度 | 核心字段与创作用途 |
+| :--- | :--- |
+| **角色** | 公开身份、欲望与恐惧、认知盲区、表面/实际双面阵营与私有剧透刻度 |
+| **阵营** | 核心诉求、天然冲突方向、群体信息掌握概览与活跃界域 |
+| **势力** | 表面形象、暗地议程、掌握资源、据点地域与所属阵营 |
+| **地域与地图** | 界域层级、环境进入门槛（限制谁能到场）与叙事功能 |
+| **器物与规则** | 表层现象、使用代价与边界（不受死板数值等级约束） |
+| **章节与节拍** | 可拖拽重排的叙事拍序、世界内时间锚点、目标-冲突-结果、章末钩子与信息差变化 |
+| **伏笔与待定** | 埋设节拍、回收节拍、闭环状态流转与阻塞等级（`P0` / 宏观 / 卷级 / 章级） |
+
+---
+
+### 2. 四大结构工作台
+
+<div align="center">
+  <img src="./docs/screenshots/graph-power.png" alt="四透镜分层关系图谱与右侧检视栏" width="880" />
+  <p><sub>分层关系图谱（权力与人物透镜）：点击暗桩角色高亮朱砂绕行桥并展开右侧关联检视栏</sub></p>
+</div>
+
+| 工作台视图 | 解决的创作问题 |
+| :--- | :--- |
+| **分层关系图谱** | 提供「权力与人物 / 人物与舞台 / 剧情与伏笔 / 单卡透视」四重分层视角；静止时隐藏连线标签降噪，悬停/点击只显现当前路径 |
+| **双轨排章板** | 按叙述拍序拖拽或使用键盘重排章节节拍（自动重算 `10, 20, 30…`），并对照世界真实时间线校验信息差 |
+| **势力 × 阵营矩阵** | 按阵营纵览旗下组织，对比公开议程与暗地布局，并标出潜伏于他处的双面人物 |
+| **伏笔雷达** | 按 `待拍板 / 暂定方向 / 已埋设待回收 / 已确认闭合` 自动分组，红色预警未绑定回收节拍的剧情伏笔 |
+
+---
+
+### 3. 多书并行管理与隔离存储
+
+- **左上角快速切书弹层 & 全部项目书架**：每部小说拥有完全独立的本地卡片库、界域/分卷/时间线词典、避讳词库与单字印章，互不串库。
+- **纯净空库起笔 + 虚构体验沙盒**：默认本地库为 **0 张预设卡片**的纯净白纸；随时可通过 `/?demo=1` 或「全部项目」载入内置虚构示例《潮汐纪事》（28 张演示卡，纯内存运行不污染真实书目）。
+- **整本备份与导入**：支持将任意书目导出为标准化 JSON 备份包，或一键导入仓库附带的示例 [`examples/sample-tide-chronicle.json`](./examples/sample-tide-chronicle.json)。
+
+---
+
+## 外观与字体
+
+<div align="center">
+  <img src="./docs/screenshots/appearance-modal.png" alt="外观与字体设置面板" width="760" />
+  <p><sub>支持「全局通用」与「仅当前书目」双重作用域，切换书目时自动切换对应的配色、底纹与字体</sub></p>
+</div>
+
+| 定制维度 | 内置精选预设（全套零图片 / 按需懒加载 / 离线安全回退） |
+| :--- | :--- |
+| **9 款护眼配色** | **浅色 5 款**：生宣朱砂、羊皮旧卷（Sepia）、豆沙护眼、霜雪青灰（Nord）、蔷薇晨雾（Rosé Pine）<br />**深色 4 款**：炭墨夜读、暮林深翠（Everforest）、极夜深蓝（Nord Polar）、暮色松烟（Rosé Moon） |
+| **5 种纯 CSS 底纹** | 素面纯色、细腻宣纸纹、建筑点阵、稿纸方格、横线信笺 |
+| **6 套写作字体** | 思源书卷、霞鹜文楷（按需加载）、全宋出版、古籍仿宋（按需加载）、手稿楷体、极简无衬线 |
+| **3 档阅读字号** | 紧凑 `13px` / 标准 `14px` / 舒适大字 `15.5px` |
+
+---
+
+## 数据同步与安全（可选 Notion）
+
+- **纯本地离线创作**：无需配置任何环境变量，浏览器自动保存所有卡片、草稿与书目设置，支持导出 Field-level Diff 变更清单与补丁包。
+- **可选 Notion 云端权威源**：配置 `NOTION_TOKEN` 与 7 个数据库 ID 即可直接双向同步卡片元信息与正文 Markdown。
+- **Fail-Closed 安全守卫**：一旦部署到公网域名或启用 `NOTION_TOKEN`，强制要求配置 `WORKSHOP_PASSWORD`（使用 Web Crypto HMAC-SHA256 Cookie 鉴权；若漏配口令接口将自动 `503` 锁定，防止未授权读取）。
 
 ---
 
 ## 快速开始
 
-### 1. 启动本地服务
+### 环境要求
 
-要求 **Node.js >= 20**：
+- **Node.js >= 20**（无需运行 `npm install`）
+
+### 启动本地工坊
 
 ```bash
+# 方式一：克隆仓库
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
+
+# 或从 Releases 下载解压 novel-card-workshop-v1.0.0.zip 后进入目录
 node server.mjs
 ```
 
 启动后在浏览器访问：
-- **纯净空库（从 0 开始自建设定）**：`http://127.0.0.1:4173/`
-- **内置演示沙盒（《潮汐纪事》28 张虚构演示卡，仅内存预览）**：`http://127.0.0.1:4173/?demo=1`
+- **纯净空库入口**：http://127.0.0.1:4173/
+- **虚构示例沙盒（《潮汐纪事》）**：http://127.0.0.1:4173/?demo=1
 
-> 若想把内置虚构演示书目《潮汐纪事》保存为可自由修改的独立本地项目，可打开左侧栏「全部项目」→ 点击右上角 **导入项目 JSON**，选择仓库内的 [`examples/sample-tide-chronicle.json`](./examples/sample-tide-chronicle.json)。
+> 想直接基于虚构示例改写，可在左侧打开「全部项目」→「导入项目 JSON」，选择 [`examples/sample-tide-chronicle.json`](./examples/sample-tide-chronicle.json)。
 
-### 2. 运行测试
+### 运行自动化测试
 
 ```bash
-node --test test/*.test.mjs
+npm test
+# 等价于 node --test test/*.test.mjs
 ```
 
 ---
 
-## 目录结构
+## 部署指南
 
-```text
-card-workshop/
-├── server.mjs                      # Node 本地服务器与静态托管
-├── api/[...route].mjs              # Vercel Serverless 适配
-├── functions/api/[[path]].js       # Cloudflare Pages Functions 适配
-├── netlify/functions/api.mjs       # Netlify Functions 适配
-├── lib/                            # Web Standard 鉴权、路由与 Notion 客户端
-├── data/notion-snapshot.json       # 默认 0 卡空库基线快照
-├── examples/
-│   └── sample-tide-chronicle.json  # 《潮汐纪事》随机虚构示例书目导出包
-├── public/
-│   ├── index.html
-│   ├── styles/workshop.css
-│   └── js/
-│       ├── app.js
-│       ├── demo-data.js            # 仅用于 ?demo=1 的内存虚构样例
-│       ├── core/                   # Schema、Store、多项目隔离、外观注册表
-│       ├── views/                  # 总览、全部项目、画廊、双栏详情、排章板、矩阵、图谱、雷达
-│       └── components/             # 外观与字体弹窗、同步与词典弹窗
-└── test/                           # Node 内置单元测试（node --test）
-```
+项目内置面向常见免费托管平台的零构建适配入口，详细步骤见 [`DEPLOY.md`](./DEPLOY.md)：
+
+| 运行环境 | 适配文件 | 说明 |
+| :--- | :--- | :--- |
+| **本地桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认监听 `127.0.0.1:4173` |
+| **Vercel** | [`vercel.json`](./vercel.json) · [`api/[...route].mjs`](./api/%5B...route%5D.mjs) | 静态目录 `public`，无 Build Command |
+| **Cloudflare Pages** | [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js) | 输出目录 `public`，自动挂载 `/api/*` |
+| **Netlify** | [`netlify.toml`](./netlify.toml) · [`netlify/functions/api.mjs`](./netlify/functions/api.mjs) | 发布目录 `public`，零构建即部署 |
 
 ---
-
-## 网站部署（Vercel / Cloudflare Pages / Netlify）
-
-支持一键托管至免费静态 + Serverless 平台并连接 Notion 数据库，详细步骤见 [DEPLOY.md](./DEPLOY.md)。
 
 ## 开源协议
 
-[MIT License](./LICENSE)
+基于 [MIT License](./LICENSE) 开源，欢迎按个人写作习惯自由修改、扩展词典模板或自托管使用。
