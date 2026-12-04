@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <linearGradient id="sealBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#B14A34" />
+      <stop offset="100%" stop-color="#8C3422" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#sealBg)" />
+  <rect x="5.5" y="5.5" width="53" height="53" rx="10.5" stroke="#FAF9F6" stroke-opacity="0.24" stroke-width="1.5" />
+  <rect x="23" y="12" width="25" height="35" rx="4.5" transform="rotate(9 35.5 29.5)" fill="#EFE6D8" fill-opacity="0.78" />
+  <rect x="14" y="16" width="28" height="36" rx="4.5" fill="#FAF9F6" />
+  <path d="M31 16H37.5V26.5L34.25 23.8L31 26.5V16Z" fill="#9C3F2B" />
+  <rect x="19" y="30" width="16" height="3.4" rx="1.7" fill="#2A2622" />
+  <rect x="19" y="37" width="11.5" height="3" rx="1.5" fill="#7A7269" />
+  <circle cx="35.5" cy="44.5" r="2.5" fill="#9C3F2B" />
+</svg>

@@ -1,0 +1,12 @@
+{
+  "name": "卡片工坊 — 小说元素设计与双轨排章台",
+  "short_name": "卡片工坊",
+  "theme_color": "#FAF9F6",
+  "background_color": "#FAF9F6",
+  "display": "standalone",
+  "icons": [
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "./apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "./favicon-32x32.png", "sizes": "32x32", "type": "image/png" }
+  ]
+}

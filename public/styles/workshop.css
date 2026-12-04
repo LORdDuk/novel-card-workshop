@@ -644,6 +644,17 @@ summary,
   line-height: 1;
 }
 
+.brand-seal.is-logo {
+  background: transparent;
+  overflow: hidden;
+}
+
+.brand-seal.is-logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .brand-text {
   display: flex;
   flex-direction: column;

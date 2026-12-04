@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./public/favicon.svg" width="64" height="64" alt="卡片工坊 Logo" />
+
 # 小说卡片工坊 · Novel Card Workshop
 
 **纸墨极简、零外部依赖的长篇小说世界观设计与双轨排章工作台**
@@ -10,7 +12,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.2.1"><img src="https://img.shields.io/badge/Release-v1.2.1-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.2.1" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/Release-v1.2.2-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.2.2" /></a>
 </p>
 
 <p>
@@ -130,7 +132,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v1.2.1.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v1.2.2.zip 后进入目录
 node server.mjs
 ```
 
