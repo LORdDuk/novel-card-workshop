@@ -69,7 +69,7 @@ export function openAppearanceModal({
           editScope === 'global' && currentOverride
             ? `
               <div class="appearance-override-note">
-                <span>《${escapeHtml(projectTitle)}》当前启用了独立外观，不会自动随全局变化。</span>
+                <span>${escapeHtml(projectTitle)} 当前启用了独立外观，不会自动随全局变化。</span>
                 <button type="button" class="text-link-btn is-sm" id="apr-clear-override-inline">恢复跟随全局</button>
               </div>
             `

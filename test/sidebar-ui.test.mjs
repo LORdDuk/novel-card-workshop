@@ -67,4 +67,21 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(hubJs, /class="project-card-switch-area"/);
     assert.match(hubJs, /当前：\$\{escapeHtml\(activeProjectTitle\)\}/);
   });
+
+  it('removes empty overview banner and wraps book title inputs cleanly with 《》', () => {
+    const overviewJs = readText('public/js/views/overview.js');
+    assert.doesNotMatch(overviewJs, /overview-empty-banner/);
+    assert.doesNotMatch(overviewJs, /纯净空库已就绪/);
+
+    const css = readText('public/styles/workshop.css');
+    assert.doesNotMatch(css, /\.overview-empty-banner/);
+    assert.match(css, /\.book-title-input-wrap/);
+
+    const syncModalJs = readText('public/js/components/sync-modal.js');
+    assert.match(syncModalJs, /class="book-title-input-wrap"/);
+    assert.match(syncModalJs, /stripBookTitleMarks\(/);
+
+    const appearanceModalJs = readText('public/js/components/appearance-modal.js');
+    assert.doesNotMatch(appearanceModalJs, /《\$\{escapeHtml\(projectTitle\)\}》/);
+  });
 });

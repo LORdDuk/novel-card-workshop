@@ -1,3 +1,4 @@
+import { stripBookTitleMarks } from '../core/projects.js';
 import { REFERENCE_TABOO_PRESET } from '../core/schema.js';
 import { escapeHtml } from '../utils/dom.js';
 
@@ -297,15 +298,19 @@ export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary
       自由维护属于新作的书名与案头印章、界域、卷次、世界线，以及创作时不想误用的避用词清单（每行一条，留空即不启用）。
     </p>
     <div class="form-field">
-      <label for="dict-project-title">工作台书名（书架印章自动取首字）</label>
-      <input
-        id="dict-project-title"
-        type="text"
-        class="input-control"
-        autocomplete="off"
-        placeholder="例如：《星海孤舟》…"
-        value="${escapeHtml(projectTitle || '')}"
-      />
+      <label for="dict-project-title">工作台书名（自动带《》，书架印章自动取首字）</label>
+      <div class="book-title-input-wrap">
+        <span class="book-title-mark" aria-hidden="true">《</span>
+        <input
+          id="dict-project-title"
+          type="text"
+          class="book-title-input"
+          autocomplete="off"
+          placeholder="例如：星海孤舟…"
+          value="${escapeHtml(stripBookTitleMarks(projectTitle || ''))}"
+        />
+        <span class="book-title-mark" aria-hidden="true">》</span>
+      </div>
     </div>
     <div class="form-field">
       <label for="dict-realms">世界 / 界域选项（每行一个）</label>
@@ -385,16 +390,20 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
     </p>
     <form id="proj-modal-form" class="form-stack">
       <div class="form-field">
-        <label for="proj-input-title">书名 / 项目名称</label>
-        <input
-          id="proj-input-title"
-          type="text"
-          class="input-control"
-          autocomplete="off"
-          placeholder="例如：《沧海拾遗》…"
-          value="${escapeHtml(project?.title || '')}"
-          required
-        />
+        <label for="proj-input-title">书名 / 项目名称（自动带《》）</label>
+        <div class="book-title-input-wrap">
+          <span class="book-title-mark" aria-hidden="true">《</span>
+          <input
+            id="proj-input-title"
+            type="text"
+            class="book-title-input"
+            autocomplete="off"
+            placeholder="例如：沧海拾遗…"
+            value="${escapeHtml(stripBookTitleMarks(project?.title || ''))}"
+            required
+          />
+          <span class="book-title-mark" aria-hidden="true">》</span>
+        </div>
       </div>
       <div class="form-field">
         <label for="proj-input-seal">案头印章单字（选填）</label>
@@ -443,11 +452,11 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
 
   document.getElementById('proj-modal-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const title = (titleInput?.value || '').trim();
+    const coreTitle = stripBookTitleMarks(titleInput?.value || '');
     const seal = (sealInput?.value || '').trim().slice(0, 2);
     const subtitle = (subtitleInput?.value || '').trim();
 
-    if (!title) {
+    if (!coreTitle) {
       if (errEl) {
         errEl.textContent = '请输入书名或项目名称';
         errEl.classList.remove('hidden');
@@ -456,7 +465,7 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
       return;
     }
 
-    onSubmit?.({ title, seal, subtitle });
+    onSubmit?.({ title: coreTitle, seal, subtitle });
     closeModal();
   });
 }

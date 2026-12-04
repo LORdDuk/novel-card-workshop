@@ -19,6 +19,7 @@ import {
   createProject,
   deleteProject,
   exportFullWorkspace,
+  formatBookTitle,
   getActiveProjectId,
   getProjectStats,
   hasMeaningfulLocalWorkspace,
@@ -309,7 +310,8 @@ function getActiveProject() {
 function getActiveProjectTitle() {
   if (appState.demoMode) return '《潮汐纪事》';
   const proj = getActiveProject();
-  return proj?.title || appState.baseSnapshot.projectName?.replace(/卡片工坊$/, '').trim() || '《未命名新作》';
+  const rawTitle = proj?.title || appState.baseSnapshot.projectName?.replace(/卡片工坊$/, '').trim() || '《未命名新作》';
+  return formatBookTitle(rawTitle) || '《未命名新作》';
 }
 
 function persistRealDraftIfNeeded() {

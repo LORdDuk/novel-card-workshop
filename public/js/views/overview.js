@@ -146,15 +146,6 @@ function renderEmptyOverview(container, state, actions, projectTitle) {
       </div>
     </header>
 
-    <section class="overview-empty-banner">
-      <div>
-        <h2>纯净空库已就绪</h2>
-        <p>
-          当前不包含任何预设剧情、阵营或角色模板。你可以直接点击下方任意维度新建第一张卡片，或先右上角载入《潮汐纪事》示例沙盒体验双轨排章与分层关系图谱（纯内存预览，不会污染真实库）。
-        </p>
-      </div>
-    </section>
-
     <section class="overview-block">
       <div class="overview-block-head">
         <h2 class="section-heading">七类设定维度</h2>

@@ -8,6 +8,7 @@ import {
   createProject,
   deleteProject,
   deriveSealChar,
+  formatBookTitle,
   getActiveProjectId,
   getProjectStats,
   importProjectFromBundle,
@@ -17,6 +18,7 @@ import {
   projectCardsKey,
   projectDictKey,
   saveProjectData,
+  stripBookTitleMarks,
   updateProjectMeta
 } from '../public/js/core/projects.js';
 
@@ -150,5 +152,32 @@ describe('multi-project registry & isolation', () => {
 
     assert.throws(() => importProjectFromBundle('{bad json', storage), /有效的 JSON/);
     assert.throws(() => importProjectFromBundle(JSON.stringify({ cards: { unknown: 'nope' } }), storage), /可识别/);
+  });
+
+  it('auto-wraps book titles with 《》, deduplicates brackets, and normalizes legacy entries', () => {
+    assert.equal(stripBookTitleMarks('  《山海遗录》 '), '山海遗录');
+    assert.equal(stripBookTitleMarks('《《山海遗录》》'), '山海遗录');
+    assert.equal(stripBookTitleMarks('《》'), '');
+    assert.equal(formatBookTitle('山海遗录'), '《山海遗录》');
+    assert.equal(formatBookTitle('《《山海遗录》》'), '《山海遗录》');
+    assert.equal(formatBookTitle('   '), '');
+
+    const storage = createMemoryStorage();
+    initProjectRegistry(createEmptySnapshot(), storage);
+
+    const autoWrapped = createProject({ title: '山海遗录' }, storage);
+    assert.equal(autoWrapped.title, '《山海遗录》');
+
+    const deduped = createProject({ title: '《《雾港长夜》》' }, storage);
+    assert.equal(deduped.title, '《雾港长夜》');
+
+    assert.throws(() => createProject({ title: '《》' }, storage), /请输入书名或项目名称/);
+
+    const updated = updateProjectMeta(autoWrapped.id, { title: '山海新卷' }, storage);
+    assert.equal(updated.title, '《山海新卷》');
+
+    storage.setItem(PROJECTS_INDEX_KEY, JSON.stringify([{ id: 'proj_legacy', title: '无括号旧书目', source: 'local' }]));
+    const normalized = loadProjects(storage);
+    assert.equal(normalized[0].title, '《无括号旧书目》');
   });
 });

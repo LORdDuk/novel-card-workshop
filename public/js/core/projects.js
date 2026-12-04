@@ -75,6 +75,18 @@ function parseJsonSafe(raw) {
   }
 }
 
+export function stripBookTitleMarks(title) {
+  return String(title ?? '')
+    .trim()
+    .replace(/^[《\s]+|[》\s]+$/g, '')
+    .trim();
+}
+
+export function formatBookTitle(title) {
+  const core = stripBookTitleMarks(title);
+  return core ? `《${core}》` : '';
+}
+
 export function deriveSealChar(title, customSeal = '') {
   const cs = String(customSeal || '').trim();
   if (cs) return cs.charAt(0);
@@ -95,7 +107,14 @@ function normalizeDictionary(dict = {}) {
 
 export function loadProjects(storage) {
   const parsed = parseJsonSafe(safeGet(storage, PROJECTS_INDEX_KEY));
-  return Array.isArray(parsed) ? parsed.filter((p) => p && typeof p === 'object' && p.id) : [];
+  return Array.isArray(parsed)
+    ? parsed
+        .filter((p) => p && typeof p === 'object' && p.id)
+        .map((p) => ({
+          ...p,
+          title: formatBookTitle(p.title) || '《未命名新作》'
+        }))
+    : [];
 }
 
 export function saveProjects(projects, storage) {
@@ -114,7 +133,7 @@ export function initProjectRegistry(baseSnapshot = null, storage) {
       : '';
     const primary = {
       id: DEFAULT_PROJECT_ID,
-      title: baseTitle || '《未命名新作》',
+      title: formatBookTitle(baseTitle) || '《未命名新作》',
       seal: '',
       subtitle: '主项目',
       source: 'primary',
@@ -130,7 +149,7 @@ export function initProjectRegistry(baseSnapshot = null, storage) {
   const baseTitle = baseSnapshot?.projectName
     ? String(baseSnapshot.projectName).replace(/卡片工坊$/, '').trim()
     : '';
-  const defaultTitle = legacyTitle || baseTitle || '《未命名新作》';
+  const defaultTitle = formatBookTitle(legacyTitle || baseTitle) || '《未命名新作》';
 
   const defaultProject = {
     id: DEFAULT_PROJECT_ID,
@@ -231,8 +250,8 @@ export function clearProjectOverlay(projectId, storage) {
 }
 
 export function createProject({ title, seal = '', subtitle = '' }, storage) {
-  const trimmedTitle = String(title || '').trim();
-  if (!trimmedTitle) {
+  const formattedTitle = formatBookTitle(title);
+  if (!formattedTitle) {
     throw new Error('请输入书名或项目名称');
   }
 
@@ -240,7 +259,7 @@ export function createProject({ title, seal = '', subtitle = '' }, storage) {
   const id = `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const entry = {
     id,
-    title: trimmedTitle,
+    title: formattedTitle,
     seal: String(seal || '').trim().slice(0, 2),
     subtitle: String(subtitle || '').trim() || '独立本地书目',
     source: 'local',
@@ -248,7 +267,7 @@ export function createProject({ title, seal = '', subtitle = '' }, storage) {
     updatedAt: now
   };
 
-  const empty = createEmptySnapshot(trimmedTitle);
+  const empty = createEmptySnapshot(formattedTitle);
   safeSet(storage, projectCardsKey(id), JSON.stringify(cloneCardsMap(empty.cards)));
   safeSet(storage, projectDictKey(id), JSON.stringify(normalizeDictionary(empty.dictionary)));
 
@@ -266,7 +285,7 @@ export function updateProjectMeta(projectId, { title, seal, subtitle }, storage)
   }
 
   const current = projects[idx];
-  const nextTitle = title !== undefined ? String(title).trim() : current.title;
+  const nextTitle = title !== undefined ? formatBookTitle(title) : formatBookTitle(current.title);
   if (!nextTitle) {
     throw new Error('书名或项目名称不能为空');
   }
@@ -502,7 +521,12 @@ export function hydrateFullWorkspace(workspaceDoc, storage) {
     throw new Error('云端工作区文档格式无效');
   }
 
-  const projects = cloneValue(workspaceDoc.projects).filter((p) => p && typeof p === 'object' && p.id);
+  const projects = cloneValue(workspaceDoc.projects)
+    .filter((p) => p && typeof p === 'object' && p.id)
+    .map((p) => ({
+      ...p,
+      title: formatBookTitle(p.title) || '《未命名新作》'
+    }));
   const incomingIds = new Set(projects.map((p) => p.id));
 
   for (const oldProj of loadProjects(storage)) {
