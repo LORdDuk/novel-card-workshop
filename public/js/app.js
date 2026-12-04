@@ -18,7 +18,6 @@ import {
   clearProjectOverlay,
   createProject,
   deleteProject,
-  deriveSealChar,
   exportFullWorkspace,
   getActiveProjectId,
   getProjectStats,
@@ -110,7 +109,10 @@ const appState = {
   appearance: { ...DEFAULT_APPEARANCE },
   projects: [],
   activeProjectId: DEFAULT_PROJECT_ID,
-  switcherOpen: false,
+  sidebarSections: {
+    decks: false,
+    views: false
+  },
   baseSnapshot: createEmptySnapshot(),
   cards: createEmptySnapshot().cards,
   dictionary: createEmptySnapshot().dictionary,
@@ -310,12 +312,6 @@ function getActiveProjectTitle() {
   return proj?.title || appState.baseSnapshot.projectName?.replace(/卡片工坊$/, '').trim() || '《未命名新作》';
 }
 
-function getActiveProjectSeal() {
-  if (appState.demoMode) return '潮';
-  const proj = getActiveProject();
-  return deriveSealChar(getActiveProjectTitle(), proj?.seal || '');
-}
-
 function persistRealDraftIfNeeded() {
   if (appState.demoMode) return;
   saveProjectData(appState.activeProjectId, appState.cards, appState.dictionary);
@@ -385,37 +381,12 @@ function setMobileMenuOpen(open) {
   menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function positionProjectPopover() {
-  const btn = document.getElementById('btn-project-switcher');
-  const popover = document.getElementById('project-switcher-popover');
-  if (!btn || !popover || popover.classList.contains('hidden')) return;
-  const rect = btn.getBoundingClientRect();
-  const popWidth = Math.min(256, window.innerWidth - 24);
-  const left = Math.max(12, Math.min(rect.left, window.innerWidth - popWidth - 12));
-  popover.style.top = `${Math.round(rect.bottom + 6)}px`;
-  popover.style.left = `${Math.round(left)}px`;
-  popover.style.width = `${popWidth}px`;
-}
-
-function setProjectSwitcherOpen(open) {
-  const btn = document.getElementById('btn-project-switcher');
-  const popover = document.getElementById('project-switcher-popover');
-  appState.switcherOpen = Boolean(open);
-  if (!btn || !popover) return;
-  popover.classList.toggle('hidden', !appState.switcherOpen);
-  btn.setAttribute('aria-expanded', appState.switcherOpen ? 'true' : 'false');
-  if (appState.switcherOpen) {
-    positionProjectPopover();
-  }
-}
-
 function switchProject(projectId, targetView = 'overview') {
   const target = (appState.projects || []).find((p) => p.id === projectId);
   if (!target) {
     showToast('未找到对应项目', true);
     return;
   }
-  setProjectSwitcherOpen(false);
   setMobileMenuOpen(false);
   appState.demoMode = false;
   appState.activeProjectId = target.id;
@@ -438,7 +409,6 @@ function switchProject(projectId, targetView = 'overview') {
 }
 
 function openCreateProjectFlow() {
-  setProjectSwitcherOpen(false);
   setMobileMenuOpen(false);
   openProjectModal({
     mode: 'create',
@@ -532,79 +502,47 @@ async function importProjectFromFile(file) {
   }
 }
 
-function renderProjectSwitcherPopover() {
-  const popover = document.getElementById('project-switcher-popover');
-  if (!popover) return;
-  const projects = appState.projects || [];
-
-  const listHtml = projects
-    .map((proj) => {
-      const isCurrent = !appState.demoMode && appState.activeProjectId === proj.id;
-      const seal = deriveSealChar(proj.title, proj.seal);
-      const fallback = proj.source === 'primary' ? appState.baseSnapshot : null;
-      const stats = getProjectStats(proj, fallback);
-      return `
-        <button
-          type="button"
-          class="project-popover-item${isCurrent ? ' is-current' : ''}"
-          role="menuitem"
-          data-pop-project="${escapeHtml(proj.id)}"
-        >
-          <span class="project-popover-seal${isCurrent ? ' is-current' : ''}" aria-hidden="true">${escapeHtml(seal)}</span>
-          <span class="project-popover-text">
-            <strong>${escapeHtml(proj.title)}</strong>
-            <span class="tabular-nums">${stats.totalCards} 张卡片</span>
-          </span>
-          ${isCurrent ? '<span class="project-popover-check">当前</span>' : ''}
-        </button>
-      `;
-    })
-    .join('');
-
-  popover.innerHTML = `
-    <div class="project-popover-head">切换书目（${projects.length}）</div>
-    <div class="project-popover-list">${listHtml}</div>
-    <div class="project-popover-divider"></div>
-    <button type="button" class="project-popover-action is-accent" role="menuitem" id="pop-create-project">
-      + 新建小说项目
-    </button>
-    <button type="button" class="project-popover-action" role="menuitem" id="pop-open-hub">
-      全部项目（书架）
-    </button>
-    ${
-      appState.demoMode
-        ? '<button type="button" class="project-popover-action" role="menuitem" id="pop-exit-demo">退出演示沙盒</button>'
-        : ''
+function syncSidebarSectionsUI({ hasActiveDeck = false, hasActiveView = false, totalCards = 0 } = {}) {
+  const configMap = {
+    decks: {
+      toggleId: 'toggle-sidebar-decks',
+      panelId: 'sidebar-decks-panel',
+      hasActive: hasActiveDeck
+    },
+    views: {
+      toggleId: 'toggle-sidebar-views',
+      panelId: 'sidebar-views-panel',
+      hasActive: hasActiveView
     }
-  `;
+  };
 
-  popover.querySelectorAll('[data-pop-project]').forEach((btn) => {
-    btn.addEventListener('click', () => switchProject(btn.dataset.popProject, 'overview'));
-  });
+  for (const [key, cfg] of Object.entries(configMap)) {
+    const isOpen = Boolean(appState.sidebarSections[key]);
+    const toggleBtn = document.getElementById(cfg.toggleId);
+    const panelEl = document.getElementById(cfg.panelId);
+    if (toggleBtn) {
+      toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      toggleBtn.classList.toggle('has-active', Boolean(cfg.hasActive));
+    }
+    if (panelEl) {
+      panelEl.classList.toggle('is-open', isOpen);
+      panelEl.inert = !isOpen;
+    }
+  }
 
-  document.getElementById('pop-create-project')?.addEventListener('click', () => {
-    openCreateProjectFlow();
-  });
-
-  document.getElementById('pop-open-hub')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
-    setMobileMenuOpen(false);
-    appState.selectedCard = null;
-    appState.activeView = 'projects';
-    renderWorkspace();
-  });
-
-  document.getElementById('pop-exit-demo')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
-    toggleDemoMode(false);
-  });
+  const decksSummaryEl = document.getElementById('sidebar-decks-summary');
+  if (decksSummaryEl) {
+    decksSummaryEl.textContent = totalCards > 0 ? `${totalCards} 张` : `${SIDEBAR_DECK_ORDER.length} 类`;
+  }
 }
 
 function renderSidebar() {
-  const titleEl = document.getElementById('project-title');
-  const sealEl = document.getElementById('brand-seal');
-  const mobileTitleEl = document.getElementById('mobile-title');
+  const brandHomeBtn = document.getElementById('btn-brand-home');
+  const titleEl = document.getElementById('brand-title');
   const subtitleEl = document.getElementById('brand-subtitle');
+  const mobileTitleEl = document.getElementById('mobile-title');
+  const navProjectsBtn = document.getElementById('nav-projects');
+  const projectsBadgeEl = document.getElementById('projects-count-badge');
   const modeLabelEl = document.getElementById('mode-label');
   const demoBtn = document.getElementById('btn-toggle-demo');
   const demoLabel = document.getElementById('demo-action-label');
@@ -614,17 +552,22 @@ function renderSidebar() {
   const activeProj = getActiveProject();
   const isLocalProj = Boolean(activeProj && activeProj.source === 'local');
   const displayTitle = getActiveProjectTitle();
-  const sealChar = getActiveProjectSeal();
-  titleEl.textContent = displayTitle;
-  sealEl.textContent = sealChar;
-  mobileTitleEl.textContent = `${displayTitle} · 卡片工坊`;
-  subtitleEl.textContent = appState.demoMode
-    ? '示例沙盒'
-    : isLocalProj
-      ? appState.cloudWorkspace
-        ? '独立云端书目'
-        : '独立本地书目'
-      : '主项目';
+  if (titleEl) titleEl.textContent = '卡片工坊';
+  if (subtitleEl) {
+    subtitleEl.textContent = appState.demoMode ? `示例沙盒 · ${displayTitle}` : displayTitle;
+  }
+  if (brandHomeBtn) {
+    brandHomeBtn.title = `卡片工坊 · 当前项目：${displayTitle}（点击返回总览）`;
+  }
+  if (mobileTitleEl) {
+    mobileTitleEl.textContent = appState.demoMode ? `卡片工坊 · 沙盒` : `卡片工坊 · ${displayTitle}`;
+  }
+  if (projectsBadgeEl) {
+    projectsBadgeEl.textContent = appState.demoMode ? '沙盒' : `${(appState.projects || []).length} 本`;
+  }
+  if (navProjectsBtn) {
+    navProjectsBtn.title = `当前：${displayTitle} · 点击切换或管理全部项目`;
+  }
 
   demoBtn.classList.toggle('hidden', !appState.demoMode);
   modeLabelEl.className = 'mode-caption';
@@ -670,7 +613,6 @@ function renderSidebar() {
     }
   }
 
-  renderProjectSwitcherPopover();
   applyActiveAppearance();
 
   logoutBtn.classList.toggle('hidden', !appState.authRequired);
@@ -724,10 +666,18 @@ function renderSidebar() {
     });
   });
 
-  document.querySelectorAll('.sidebar [data-view]').forEach((btn) => {
+  document.querySelectorAll('.sidebar .nav-item[data-view]').forEach((btn) => {
     const isCurrent = !appState.selectedCard && appState.activeView === btn.dataset.view;
     if (isCurrent) btn.setAttribute('aria-current', 'page');
     else btn.removeAttribute('aria-current');
+  });
+
+  const hasActiveDeck = Boolean(currentDeckHighlight);
+  const hasActiveView = !appState.selectedCard && ['beats', 'matrix', 'graph', 'radar'].includes(appState.activeView);
+  syncSidebarSectionsUI({
+    hasActiveDeck,
+    hasActiveView,
+    totalCards: totalAcrossDecks
   });
 }
 
@@ -1182,36 +1132,25 @@ function bindGlobalEvents() {
     btn.addEventListener('click', () => {
       appState.selectedCard = null;
       appState.activeView = btn.dataset.view;
-      setProjectSwitcherOpen(false);
       setMobileMenuOpen(false);
       renderWorkspace();
     });
   });
 
-  document.getElementById('btn-project-switcher')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setProjectSwitcherOpen(!appState.switcherOpen);
-  });
-
-  document.addEventListener('click', (e) => {
-    if (!appState.switcherOpen) return;
-    const wrap = document.querySelector('.project-switcher-wrap');
-    if (wrap && !wrap.contains(e.target)) {
-      setProjectSwitcherOpen(false);
-    }
-  });
-
-  window.addEventListener('resize', () => {
-    if (appState.switcherOpen) positionProjectPopover();
+  document.querySelectorAll('.sidebar-section-toggle[data-sidebar-section]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.sidebarSection;
+      if (!(key in appState.sidebarSections)) return;
+      appState.sidebarSections[key] = !appState.sidebarSections[key];
+      renderSidebar();
+    });
   });
 
   document.getElementById('btn-mobile-menu')?.addEventListener('click', () => setMobileMenuOpen(true));
   document.getElementById('btn-mobile-close')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
   });
   document.getElementById('sidebar-backdrop')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
   });
 
@@ -1229,19 +1168,16 @@ function bindGlobalEvents() {
     const blank = buildNewBlankCard(targetType);
     appState.activeDeck = targetType;
     appState.selectedCard = { typeKey: targetType, id: blank.id, isNew: true, editing: true, draft: blank };
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     renderWorkspace();
   });
 
   document.getElementById('btn-toggle-demo').addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     toggleDemoMode();
     setMobileMenuOpen(false);
   });
 
   document.getElementById('btn-appearance')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     const activeProj = getActiveProject();
     const res = resolveEffectiveAppearance(appState.demoMode ? null : activeProj?.id);
@@ -1279,26 +1215,22 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('btn-settings').addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     openSettingsDialog();
   });
 
   document.getElementById('btn-account')?.addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     openAccountDialog('notion');
   });
 
   document.getElementById('btn-sync').addEventListener('click', () => {
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     openSyncDialog();
   });
 
   document.getElementById('mode-label')?.addEventListener('click', () => {
     if (!appState.cloudWorkspace || appState.demoMode) return;
-    setProjectSwitcherOpen(false);
     setMobileMenuOpen(false);
     openSyncDialog();
   });
@@ -1322,7 +1254,6 @@ function bindGlobalEvents() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      setProjectSwitcherOpen(false);
       setMobileMenuOpen(false);
     }
   });

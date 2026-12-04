@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.2.2"><img src="https://img.shields.io/badge/Release-v1.2.2-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.2.2" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v1.2.3"><img src="https://img.shields.io/badge/Release-v1.2.3-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v1.2.3" /></a>
 </p>
 
 <p>
@@ -81,7 +81,7 @@
 
 ### 3. 多书并行管理与隔离存储
 
-- **左上角快速切书弹层 & 全部项目书架**：每部小说拥有完全独立的本地卡片库、界域/分卷/时间线词典、避讳词库与单字印章，互不串库。
+- **全部项目书架 & 折叠导航**：在「全部项目」中统一切换、创建或导入多部小说，每部作品拥有完全独立的本地/云端卡片库、界域词典、避讳词库与单字印章，互不串库；侧栏「卡片」与「视图」默认收纳，点击随时展开或收纳。
 - **纯净空库起笔 + 虚构体验沙盒**：默认本地库为 **0 张预设卡片**的纯净白纸；随时可通过 `/?demo=1` 或「全部项目」载入内置虚构示例《潮汐纪事》（28 张演示卡，纯内存运行不污染真实书目）。
 - **整本备份与导入**：支持将任意书目导出为标准化 JSON 备份包，或一键导入仓库附带的示例 [`examples/sample-tide-chronicle.json`](./examples/sample-tide-chronicle.json)。
 
@@ -132,7 +132,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v1.2.2.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v1.2.3.zip 后进入目录
 node server.mjs
 ```
 

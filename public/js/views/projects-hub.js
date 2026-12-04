@@ -11,6 +11,9 @@ function formatShortTime(isoStr) {
 
 export function renderProjectsHubView(container, state, actions) {
   const projects = Array.isArray(state.projects) ? state.projects : [];
+  const activeProjectTitle = state.demoMode
+    ? '《潮汐纪事》（示例沙盒）'
+    : actions.getProjectTitle?.() || projects.find((p) => p.id === state.activeProjectId)?.title || '《未命名新作》';
 
   const cardsHtml = projects
     .map((proj) => {
@@ -25,17 +28,24 @@ export function renderProjectsHubView(container, state, actions) {
       return `
         <article class="project-card${isActive ? ' is-active' : ''}" data-project-card="${escapeHtml(proj.id)}">
           <div class="project-card-head">
-            <div class="project-card-brand">
-              <div class="project-seal${isActive ? ' is-active' : ''}" aria-hidden="true">${escapeHtml(sealChar)}</div>
-              <div class="project-card-titles">
-                <div class="project-card-title-row">
-                  <h2 class="project-card-title">${escapeHtml(proj.title)}</h2>
-                  ${isActive ? '<span class="pill-tag is-accent">当前打开</span>' : ''}
-                  <span class="pill-tag">${isPrimary ? '主项目' : state.cloudWorkspace ? '云端书目' : '独立本地'}</span>
-                </div>
-                <div class="project-card-sub">${escapeHtml(proj.subtitle || (isPrimary ? '主项目' : state.cloudWorkspace ? '独立云端书目' : '独立本地书目'))}</div>
-              </div>
-            </div>
+            <button
+              type="button"
+              class="project-card-switch-area"
+              data-switch-project="${escapeHtml(proj.id)}"
+              aria-label="${escapeHtml(isActive ? `进入「${proj.title}」总览` : `切换至「${proj.title}」`)}"
+            >
+              <span class="project-card-brand">
+                <span class="project-seal${isActive ? ' is-active' : ''}" aria-hidden="true">${escapeHtml(sealChar)}</span>
+                <span class="project-card-titles">
+                  <span class="project-card-title-row">
+                    <strong class="project-card-title">${escapeHtml(proj.title)}</strong>
+                    ${isActive ? '<span class="pill-tag is-accent">当前打开</span>' : ''}
+                    <span class="pill-tag">${isPrimary ? '主项目' : state.cloudWorkspace ? '云端书目' : '独立本地'}</span>
+                  </span>
+                  <span class="project-card-sub">${escapeHtml(proj.subtitle || (isPrimary ? '主项目' : state.cloudWorkspace ? '独立云端书目' : '独立本地书目'))}</span>
+                </span>
+              </span>
+            </button>
           </div>
 
           <div class="project-card-stats tabular-nums">
@@ -103,9 +113,10 @@ export function renderProjectsHubView(container, state, actions) {
         <div class="page-title-row">
           <h1 class="page-title">全部项目</h1>
           <span class="page-count tabular-nums">共 ${projects.length} 本书目</span>
+          <span class="pill-tag is-accent">当前：${escapeHtml(activeProjectTitle)}</span>
         </div>
         <p class="page-desc">
-          多书并行管理，每部作品拥有独立的卡片库、界域词典与避讳词表，互不串库。
+          在此统一切换当前写作项目，或新建、导入与备份多部作品；每部作品拥有独立的卡片库、界域词典与避讳词表，互不串库。
         </p>
       </div>
       <div class="header-actions">

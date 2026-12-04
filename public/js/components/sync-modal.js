@@ -297,7 +297,7 @@ export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary
       自由维护属于新作的书名与案头印章、界域、卷次、世界线，以及创作时不想误用的避用词清单（每行一条，留空即不启用）。
     </p>
     <div class="form-field">
-      <label for="dict-project-title">工作台书名（侧栏印章自动取首字）</label>
+      <label for="dict-project-title">工作台书名（书架印章自动取首字）</label>
       <input
         id="dict-project-title"
         type="text"
