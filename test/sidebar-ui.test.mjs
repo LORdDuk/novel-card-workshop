@@ -84,4 +84,17 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     const appearanceModalJs = readText('public/js/components/appearance-modal.js');
     assert.doesNotMatch(appearanceModalJs, /《\$\{escapeHtml\(projectTitle\)\}》/);
   });
+
+  it('pins sidebar footer and restricts scrolling to middle .sidebar-scroll region', () => {
+    const html = readText('public/index.html');
+    assert.match(
+      html,
+      /id="nav-projects"[\s\S]*?<div class="sidebar-scroll" id="sidebar-scroll">[\s\S]*?id="toggle-sidebar-decks"[\s\S]*?id="toggle-sidebar-views"[\s\S]*?<\/div>\s*<div class="sidebar-foot">/
+    );
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.sidebar\s*\{[^}]*overflow:\s*hidden;/s);
+    assert.match(css, /\.sidebar-scroll\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
+    assert.match(css, /\.sidebar-foot\s*\{[^}]*flex:\s*0\s+0\s+auto;/s);
+  });
 });
