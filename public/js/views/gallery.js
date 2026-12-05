@@ -166,7 +166,7 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
             : ''
         }
         <div class="gallery-card-text">
-          <h2 class="gallery-card-title">${escapeHtml(card.title || '(未命名)')}</h2>
+          <h2 class="gallery-card-title" title="${escapeHtml(card.title || '(未命名)')}">${escapeHtml(card.title || '(未命名)')}</h2>
           <p class="gallery-card-summary">${escapeHtml(summary)}</p>
         </div>
       </div>

@@ -41,6 +41,7 @@ import {
   DEFAULT_APPEARANCE,
   applyAppearanceToDocument,
   clearProjectAppearance,
+  ensureBaseFontsStylesheet,
   getThemePreset,
   resolveEffectiveAppearance,
   saveGlobalAppearance,
@@ -164,6 +165,36 @@ const appState = {
   },
   graphRuntime: null
 };
+
+const SIDEBAR_SECTIONS_STORAGE_KEY = 'ha_workshop_sidebar_sections_v1';
+
+function loadSidebarSectionsPrefs() {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY);
+    if (!raw) return { decks: false, views: false };
+    const parsed = JSON.parse(raw);
+    return {
+      decks: Boolean(parsed?.decks),
+      views: Boolean(parsed?.views)
+    };
+  } catch {
+    return { decks: false, views: false };
+  }
+}
+
+function saveSidebarSectionsPrefs(sections) {
+  try {
+    localStorage.setItem(
+      SIDEBAR_SECTIONS_STORAGE_KEY,
+      JSON.stringify({
+        decks: Boolean(sections?.decks),
+        views: Boolean(sections?.views)
+      })
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
 
 let cloudSaveTimer = null;
 let cloudSaveInFlight = false;
@@ -625,12 +656,14 @@ function renderSidebar() {
   if (titleEl) titleEl.textContent = '卡片工坊';
   if (subtitleEl) {
     subtitleEl.textContent = appState.demoMode ? `示例沙盒 · ${displayTitle}` : displayTitle;
+    subtitleEl.title = subtitleEl.textContent;
   }
   if (brandHomeBtn) {
     brandHomeBtn.title = `卡片工坊 · 当前项目：${displayTitle}（点击返回总览）`;
   }
   if (mobileTitleEl) {
     mobileTitleEl.textContent = appState.demoMode ? `卡片工坊 · 沙盒` : `卡片工坊 · ${displayTitle}`;
+    mobileTitleEl.title = mobileTitleEl.textContent;
   }
   if (projectsBadgeEl) {
     projectsBadgeEl.textContent = appState.demoMode ? '沙盒' : `${(appState.projects || []).length} 本`;
@@ -645,7 +678,8 @@ function renderSidebar() {
     demoBtn.classList.add('is-active');
     demoBtn.setAttribute('aria-pressed', 'true');
     demoLabel.textContent = '退出演示沙盒';
-    modeLabelEl.title = '';
+    modeLabelEl.classList.add('is-demo');
+    modeLabelEl.title = '当前为内置虚构演示沙盒，所有修改仅保存在内存中';
     modeLabelEl.textContent = '演示沙盒 · 仅内存预览';
   } else {
     demoBtn.classList.remove('is-active');
@@ -679,7 +713,7 @@ function renderSidebar() {
               : `${prefix}库 · 已同步`;
       }
     } else {
-      modeLabelEl.title = '';
+      modeLabelEl.title = '数据保存在本机浏览器缓存中，未绑定云端工作区';
       modeLabelEl.textContent = isLocalProj
         ? '独立本地书目 · 浏览器保存'
         : appState.liveNotionMode
@@ -1347,6 +1381,7 @@ function bindGlobalEvents() {
       const key = btn.dataset.sidebarSection;
       if (!(key in appState.sidebarSections)) return;
       appState.sidebarSections[key] = !appState.sidebarSections[key];
+      saveSidebarSectionsPrefs(appState.sidebarSections);
       renderSidebar();
     });
   });
@@ -1486,12 +1521,21 @@ function bindGlobalEvents() {
 }
 
 async function bootstrap() {
+  Object.assign(appState.sidebarSections, loadSidebarSectionsPrefs());
+  syncSidebarSectionsUI();
+
   try {
     const savedProjId = localStorage.getItem('ha_workshop_active_project_v1');
     const preRes = resolveEffectiveAppearance(savedProjId || null);
     appState.appearance = applyAppearanceToDocument(preRes.effective);
   } catch {
     applyAppearanceToDocument(DEFAULT_APPEARANCE);
+  }
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => ensureBaseFontsStylesheet(), { timeout: 1500 });
+  } else {
+    window.setTimeout(() => ensureBaseFontsStylesheet(), 150);
   }
 
   bindGlobalEvents();

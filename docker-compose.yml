@@ -1,0 +1,21 @@
+services:
+  workshop:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - .:/app
+      - workshop-data:/app/data
+    ports:
+      - "${PORT:-4173}:4173"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=4173
+      - DATA_DIR=/app/data
+      - WORKSHOP_PASSWORD=${WORKSHOP_PASSWORD:-}
+      - SESSION_SECRET=${SESSION_SECRET:-}
+      - NOTION_TOKEN=${NOTION_TOKEN:-}
+    command: ["node", "server.mjs"]
+    restart: unless-stopped
+
+volumes:
+  workshop-data:

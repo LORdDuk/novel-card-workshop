@@ -4,6 +4,8 @@
 
 export const GLOBAL_APPEARANCE_KEY = 'ha_workshop_appearance_v1';
 export const LEGACY_THEME_KEY = 'ha_workshop_theme_v2';
+export const BASE_GOOGLE_FONTS_URL =
+  'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700&display=swap';
 
 export function projectAppearanceKey(projectId) {
   return `ha_workshop_proj_appearance_${projectId}`;
@@ -312,6 +314,21 @@ export function resolveEffectiveAppearance(projectId = null, storage) {
     override,
     isProjectCustom: Boolean(override)
   };
+}
+
+export function ensureBaseFontsStylesheet(doc) {
+  const targetDoc = doc !== undefined ? doc : typeof document !== 'undefined' ? document : null;
+  if (!targetDoc || !targetDoc.head) return false;
+
+  const existing = targetDoc.head.querySelector('link[data-workshop-base-fonts="true"]');
+  if (existing) return false;
+
+  const link = targetDoc.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = BASE_GOOGLE_FONTS_URL;
+  link.setAttribute('data-workshop-base-fonts', 'true');
+  targetDoc.head.appendChild(link);
+  return true;
 }
 
 export function ensureFontStylesheet(fontId, doc) {

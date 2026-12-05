@@ -13,11 +13,21 @@ import { buildSecurityHeaders } from './lib/security.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const SNAPSHOT_PATH = path.join(__dirname, 'data', 'notion-snapshot.json');
-const PATCHES_DIR = path.join(__dirname, 'data', 'sync-patches');
-const LOCAL_CONFIG_PATH = path.join(__dirname, 'data', '.workshop-config.local.json');
-const LOCAL_WORKSPACE_PATH = path.join(__dirname, 'data', '.workshop-workspace.local.json');
-const LOCAL_MEDIA_DIR = path.join(__dirname, 'data', 'media');
+const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
+
+export function resolveServerPaths(env = {}) {
+  const rawDir = typeof env?.DATA_DIR === 'string' ? env.DATA_DIR.trim() : '';
+  const dataDir = rawDir ? path.resolve(rawDir) : DEFAULT_DATA_DIR;
+  return {
+    dataDir,
+    snapshotPath: path.join(dataDir, 'notion-snapshot.json'),
+    fallbackSnapshotPath: path.join(DEFAULT_DATA_DIR, 'notion-snapshot.json'),
+    patchesDir: path.join(dataDir, 'sync-patches'),
+    localConfigPath: path.join(dataDir, '.workshop-config.local.json'),
+    localWorkspacePath: path.join(dataDir, '.workshop-workspace.local.json'),
+    localMediaDir: path.join(dataDir, 'media')
+  };
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -56,20 +66,28 @@ async function loadDotEnvLocal() {
   return { ...loaded, ...process.env };
 }
 
-async function readLocalSnapshot() {
+async function readLocalSnapshot(paths) {
   try {
-    const raw = await fs.readFile(SNAPSHOT_PATH, 'utf8');
+    const raw = await fs.readFile(paths.snapshotPath, 'utf8');
     return JSON.parse(raw);
   } catch {
+    if (paths.snapshotPath !== paths.fallbackSnapshotPath) {
+      try {
+        const rawFallback = await fs.readFile(paths.fallbackSnapshotPath, 'utf8');
+        return JSON.parse(rawFallback);
+      } catch {
+        // ignore missing fallback
+      }
+    }
     return createEmptySnapshot();
   }
 }
 
-async function saveLocalPatch(patch) {
-  await fs.mkdir(PATCHES_DIR, { recursive: true });
+async function saveLocalPatch(patch, paths) {
+  await fs.mkdir(paths.patchesDir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const filename = `patch-${stamp}.json`;
-  const target = path.join(PATCHES_DIR, filename);
+  const target = path.join(paths.patchesDir, filename);
   await fs.writeFile(target, JSON.stringify(patch, null, 2), 'utf8');
   return `data/sync-patches/${filename}`;
 }
@@ -249,9 +267,10 @@ function createLocalMediaStore(dirPath) {
 
 export async function createWorkshopServer(customEnv = null) {
   const env = customEnv || (await loadDotEnvLocal());
-  const runtimeConfigStore = createLocalJsonStore(LOCAL_CONFIG_PATH);
-  const workspaceStore = createLocalJsonStore(LOCAL_WORKSPACE_PATH, { kind: 'local-file' });
-  const mediaStore = createLocalMediaStore(LOCAL_MEDIA_DIR);
+  const paths = resolveServerPaths(env);
+  const runtimeConfigStore = createLocalJsonStore(paths.localConfigPath);
+  const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, { kind: 'local-file' });
+  const mediaStore = createLocalMediaStore(paths.localMediaDir);
 
   return http.createServer(async (req, res) => {
     const host = req.headers.host || '127.0.0.1';
@@ -261,8 +280,8 @@ export async function createWorkshopServer(customEnv = null) {
       try {
         const webReq = await toWebRequest(req, host);
         const webRes = await handleApiRequest(webReq, env, {
-          readLocalSnapshot,
-          saveLocalPatch,
+          readLocalSnapshot: () => readLocalSnapshot(paths),
+          saveLocalPatch: (patch) => saveLocalPatch(patch, paths),
           runtimeConfigStore,
           workspaceStore,
           mediaStore
@@ -282,9 +301,10 @@ export async function createWorkshopServer(customEnv = null) {
 
 const isEntry = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntry) {
-  const port = Number(process.env.PORT) || 4173;
-  const host = process.env.HOST || '127.0.0.1';
-  const server = await createWorkshopServer();
+  const cliEnv = await loadDotEnvLocal();
+  const port = Number(cliEnv.PORT) || 4173;
+  const host = cliEnv.HOST || '127.0.0.1';
+  const server = await createWorkshopServer(cliEnv);
   server.listen(port, host, () => {
     console.log(`\n🎴 卡片工坊已就绪：`);
     console.log(`   - 纯净空库：http://${host}:${port}/`);

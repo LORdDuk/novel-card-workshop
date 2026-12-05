@@ -1,12 +1,23 @@
 # 小说卡片工坊（Novel Card Workshop）— 本地与网站部署指南
 
-本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可部署到 **Cloudflare Workers（Static Assets + D1 + 私有 R2 + KV）/ Cloudflare Pages / Vercel / Netlify** 作为你的私人在线卡片工坊，并支持在页面内手动连接 Notion 作为云端数据库。
+本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可部署到 **Cloudflare Workers（Static Assets + D1 + 私有 R2 + KV）/ Docker / Cloudflare Pages / Vercel / Netlify** 作为你的私人在线卡片工坊，并支持在页面内手动连接 Notion 作为云端数据库。
+
+---
+
+## 我该选哪种部署方式？
+
+| 使用场景 | 推荐方案 | 数据落盘位置 | 特点 |
+| :--- | :--- | :--- | :--- |
+| **纯个人桌面创作 / 零配置试用** | 直接运行 `node server.mjs` | 本地 `data/`（或自定义 `DATA_DIR`） | 无需域名与外网，开箱即用 |
+| **NAS / Linux VPS 自托管** | [`docker-compose.yml`](./docker-compose.yml) | Docker 持久化卷 `/app/data` | 一键后台守护运行、不丢数据 |
+| **多设备随时在线（免费全功能）** | Cloudflare Workers（D1 + 私有 R2 + KV） | Cloudflare 全球边缘加密存储 | 免服务器运维，原生支持多书图库与 WAF 盾 |
+| **需要 Notion 双写同步** | 任意云端方案 + 页面内连 Notion | D1 / KV + Notion 数据库 | 随时连接，Token `AES-256-GCM` 加密保存 |
 
 ---
 
 ## 一、本地快速启动
 
-本地要求 **Node.js >= 20**（无需 `npm install`）：
+本地要求 **Node.js >= 20**（无需 `npm install`，可通过 `PORT`、`HOST`、`DATA_DIR` 覆盖监听端口与数据目录）：
 
 ```powershell
 cd card-workshop
@@ -83,4 +94,15 @@ node server.mjs
 - **Publish directory**：`public`（已在 [`netlify.toml`](./netlify.toml) 中预设）
 - 在 **Site configuration → Environment variables** 填入所有变量后触发部署。
 
-> 注：Vercel / Netlify 无服务器函数默认不含 `WORKSHOP_KV` 绑定，因此推荐直接在环境变量配置 Notion 或优先选用 **Cloudflare Workers / Pages + KV**。
+### 5. Docker Compose（NAS / VPS 自托管）
+项目已内置 [`docker-compose.yml`](./docker-compose.yml)（默认启用 `HOST=0.0.0.0` 与 `DATA_DIR=/app/data` 持久化卷）：
+
+```bash
+cp .env.example .env
+# 在 .env 中至少填入 WORKSHOP_PASSWORD 与 SESSION_SECRET
+docker compose up -d
+```
+
+如需升级代码，拉取新版后执行 `docker compose restart`，`/app/data` 卷中的书目、词典与图片文件均会自动保留。
+
+> 注：Vercel / Netlify 无服务器函数默认不含 `WORKSHOP_KV` 绑定，因此推荐直接在环境变量配置 Notion 或优先选用 **Cloudflare Workers / Pages + KV** 或 **Docker Compose**。

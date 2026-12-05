@@ -117,4 +117,65 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /detail-gallery-grid/);
     assert.match(detailJs, /data-lightbox-url/);
   });
+
+  it('meets WCAG AA contrast across all 9 themes and ships v2.0.1 polish details', () => {
+    const css = readText('public/styles/workshop.css');
+    const html = readText('public/index.html');
+    const appJs = readText('public/js/app.js');
+    const galleryJs = readText('public/js/views/gallery.js');
+    const hubJs = readText('public/js/views/projects-hub.js');
+
+    const lum = (hex) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const cr = (h1, h2) => {
+      const l1 = lum(h1);
+      const l2 = lum(h2);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const parseVars = (block) => {
+      const map = {};
+      for (const m of block.matchAll(/(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;/g)) {
+        map[m[1]] = m[2];
+      }
+      return map;
+    };
+
+    const rootBlock = css.match(/:root,\s*\[data-theme='xuan'\]\s*\{([\s\S]*?)\}/)?.[1] || '';
+    const baseVars = parseVars(rootBlock);
+    const themes = [
+      'xuan',
+      'sepia',
+      'matcha',
+      'nord-light',
+      'rose-dawn',
+      'charcoal',
+      'everforest-dark',
+      'nord-dark',
+      'rose-moon'
+    ];
+    for (const id of themes) {
+      const selector = id === 'charcoal' ? "\\[data-theme='charcoal'\\],\\s*\\[data-theme='dark'\\]" : `\\[data-theme='${id}'\\]`;
+      const block = css.match(new RegExp(`${selector}\\s*\\{([\\s\\S]*?)\\}`))?.[1] || '';
+      const merged = { ...baseVars, ...parseVars(block) };
+      assert.ok(cr(merged['--ink-muted'], merged['--surface']) >= 4.5, `${id} --ink-muted contrast < 4.5`);
+      assert.ok(cr(merged['--ink-subtle'], merged['--surface']) >= 4.5, `${id} --ink-subtle vs --surface < 4.5`);
+      assert.ok(cr(merged['--ink-subtle'], merged['--sidebar-bg']) >= 4.5, `${id} --ink-subtle vs --sidebar-bg < 4.5`);
+      assert.ok(cr(merged['--danger'], merged['--surface']) >= 4.5, `${id} --danger vs --surface < 4.5`);
+      assert.ok(cr(merged['--danger-contrast'], merged['--danger']) >= 4.5, `${id} --danger-contrast vs --danger < 4.5`);
+    }
+
+    assert.match(css, /\.btn:active:not\(:disabled\)/);
+    assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*\.sidebar-sublist\s+\.nav-item[\s\S]*min-height:\s*44px;/);
+    assert.match(css, /\.mode-caption::before/);
+    assert.doesNotMatch(html, /fonts\.googleapis\.com/);
+    assert.match(appJs, /ha_workshop_sidebar_sections_v1/);
+    assert.match(appJs, /ensureBaseFontsStylesheet\(/);
+    assert.match(galleryJs, /<h2 class="gallery-card-title" title="/);
+    assert.match(hubJs, /<strong class="project-card-title" title="/);
+  });
 });

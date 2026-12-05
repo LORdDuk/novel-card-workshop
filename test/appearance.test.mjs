@@ -11,6 +11,7 @@ import {
   THEME_PRESETS,
   applyAppearanceToDocument,
   clearProjectAppearance,
+  ensureBaseFontsStylesheet,
   ensureFontStylesheet,
   loadGlobalAppearance,
   normalizeAppearance,
@@ -158,5 +159,21 @@ describe('appearance registry & per-book isolation', () => {
     // Lazy-loaded second font injects once
     assert.equal(ensureFontStylesheet('fangsong', doc), true);
     assert.equal(doc.headChildren.length, 2);
+
+    // Base Google Fonts defer loader deduplicates separately
+    doc.head.querySelector = (sel) => {
+      const fontMatch = /link\[data-workshop-font="([^"]+)"\]/.exec(sel);
+      if (fontMatch) {
+        return doc.headChildren.find((el) => el.attrs['data-workshop-font'] === fontMatch[1]) || null;
+      }
+      if (sel === 'link[data-workshop-base-fonts="true"]') {
+        return doc.headChildren.find((el) => el.attrs['data-workshop-base-fonts'] === 'true') || null;
+      }
+      return null;
+    };
+    assert.equal(ensureBaseFontsStylesheet(doc), true);
+    assert.equal(doc.headChildren.length, 3);
+    assert.equal(ensureBaseFontsStylesheet(doc), false);
+    assert.equal(doc.headChildren.length, 3);
   });
 });

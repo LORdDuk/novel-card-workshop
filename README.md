@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.0.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.0.1"><img src="https://img.shields.io/badge/Release-v2.0.1-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.0.1" /></a>
 </p>
 
 <p>
@@ -136,7 +136,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.0.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.0.1.zip 后进入目录
 node server.mjs
 ```
 
@@ -161,7 +161,8 @@ npm test
 
 | 运行环境 | 适配文件 | 说明 |
 | :--- | :--- | :--- |
-| **本地桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认监听 `127.0.0.1:4173`（支持本地持久化配置） |
+| **本地桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认监听 `127.0.0.1:4173`（支持 `DATA_DIR` 本地持久化配置与媒体） |
+| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | 一键部署至 NAS / VPS，挂载 `/app/data` 持久化卷 |
 | **Cloudflare Workers（推荐）** | [`worker.mjs`](./worker.mjs) · [`wrangler.jsonc`](./wrangler.jsonc) | Static Assets + API Worker + `WORKSHOP_DB`(D1) + `WORKSHOP_R2`(私有 R2) + `WORKSHOP_KV` |
 | **Cloudflare Pages** | [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js) | 输出目录 `public`，自动挂载 `/api/*`（支持绑定 `WORKSHOP_KV` / `WORKSHOP_DB` / `WORKSHOP_R2`） |
 | **Vercel** | [`vercel.json`](./vercel.json) · [`api/[...route].mjs`](./api/%5B...route%5D.mjs) | 静态目录 `public`，无 Build Command |
@@ -169,6 +170,7 @@ npm test
 
 ---
 
-## 开源协议
+## 开源协议与文档
 
-基于 [MIT License](./LICENSE) 开源，欢迎按个人写作习惯自由修改、扩展词典模板或自托管使用。
+- 基于 [MIT License](./LICENSE) 开源，欢迎按个人写作习惯自由修改、扩展词典模板或自托管使用（保留版权声明即可）。
+- [更新日志 (`CHANGELOG.md`)](./CHANGELOG.md) · [安全政策 (`SECURITY.md`)](./SECURITY.md) · [贡献指南 (`CONTRIBUTING.md`)](./CONTRIBUTING.md)
