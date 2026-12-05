@@ -16,6 +16,15 @@
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./site.webmanifest" />
     <link rel="stylesheet" href="./styles/workshop.css" />
+    <link rel="modulepreload" href="./js/app.js" />
+    <link rel="modulepreload" href="./js/core/schema.js" />
+    <link rel="modulepreload" href="./js/core/store.js" />
+    <link rel="modulepreload" href="./js/core/projects.js" />
+    <link rel="modulepreload" href="./js/core/appearance.js" />
+    <link rel="modulepreload" href="./js/core/sync-prefs.js" />
+    <link rel="modulepreload" href="./js/core/pwa.js" />
+    <link rel="modulepreload" href="./js/utils/dom.js" />
+    <link rel="modulepreload" href="./js/views/overview.js" />
   </head>
   <body>
     <a href="#workspace-main" class="skip-link">跳至主工作区</a>
@@ -247,7 +256,25 @@
             <button type="button" class="btn btn-sm btn-ghost" id="btn-multitab-dismiss">忽略</button>
           </div>
         </div>
-        <div class="workspace-inner" id="workspace-inner"></div>
+        <div class="workspace-inner" id="workspace-inner">
+          <div class="boot-skeleton" aria-busy="true" aria-label="正在加载工作区…">
+            <div class="boot-skeleton-head">
+              <div class="boot-skeleton-block is-title"></div>
+              <div class="boot-skeleton-block is-sub"></div>
+            </div>
+            <div class="boot-skeleton-bar"></div>
+            <div class="boot-skeleton-grid">
+              <div class="boot-skeleton-tile"></div>
+              <div class="boot-skeleton-tile"></div>
+              <div class="boot-skeleton-tile"></div>
+              <div class="boot-skeleton-tile"></div>
+            </div>
+            <div class="boot-skeleton-cols">
+              <div class="boot-skeleton-panel"></div>
+              <div class="boot-skeleton-panel is-short"></div>
+            </div>
+          </div>
+        </div>
       </main>
     </div>
 

@@ -56,33 +56,75 @@ import {
   loadAutoSyncPrefs,
   saveAutoSyncPrefs
 } from './core/sync-prefs.js';
-import { createDemoSnapshot } from './demo-data.js';
 import { escapeHtml } from './utils/dom.js';
-import { renderGalleryView } from './views/gallery.js';
 import { renderOverviewView } from './views/overview.js';
-import { renderProjectsHubView } from './views/projects-hub.js';
-import { renderBeatBoardView } from './views/beat-board.js';
-import { renderFactionMatrixView } from './views/faction-matrix.js';
-import { renderRelationGraphView } from './views/relation-graph.js';
-import { renderRadarView } from './views/radar.js';
-import { renderCardDetailView } from './views/card-detail.js';
 import { createPwaInstallController, registerWorkshopServiceWorker } from './core/pwa.js';
-import { invalidateMediaStatsCache, openSettingsModal } from './components/settings-modal.js';
-import { isQuickCaptureModalOpen, openQuickCaptureModal } from './components/quick-capture-modal.js';
-import { openGlobalSearchModal } from './components/search-modal.js';
-import { openProjectModal, openSyncModal } from './components/sync-modal.js';
-import {
-  loadCachedUpdateState,
-  primeUpdateStatusCache,
-  saveCachedUpdateState
-} from './components/update-modal.js';
-import { deleteMediaFile, openImageLightbox, uploadMediaFile } from './utils/media.js';
 
 const SIDEBAR_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
+const D1_BOOKMARK_STORAGE_KEY = 'ha_workshop_d1_bookmark_v1';
+
+const lazyModCache = new Map();
+const lazyPromiseCache = new Map();
+
+function loadLazyModule(relPath) {
+  if (lazyPromiseCache.has(relPath)) return lazyPromiseCache.get(relPath);
+  const p = import(relPath).then(
+    (mod) => {
+      lazyModCache.set(relPath, mod);
+      return mod;
+    },
+    (err) => {
+      lazyPromiseCache.delete(relPath);
+      throw err;
+    }
+  );
+  lazyPromiseCache.set(relPath, p);
+  return p;
+}
+
+const VIEW_MODULE_MAP = {
+  projects: { path: './views/projects-hub.js', fn: 'renderProjectsHubView' },
+  beats: { path: './views/beat-board.js', fn: 'renderBeatBoardView' },
+  matrix: { path: './views/faction-matrix.js', fn: 'renderFactionMatrixView' },
+  graph: { path: './views/relation-graph.js', fn: 'renderRelationGraphView' },
+  radar: { path: './views/radar.js', fn: 'renderRadarView' },
+  gallery: { path: './views/gallery.js', fn: 'renderGalleryView' }
+};
+
+function loadD1Bookmark() {
+  try {
+    return sessionStorage.getItem(D1_BOOKMARK_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveD1Bookmark(bookmark) {
+  try {
+    if (bookmark && typeof bookmark === 'string') {
+      sessionStorage.setItem(D1_BOOKMARK_STORAGE_KEY, bookmark);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearD1Bookmark() {
+  try {
+    sessionStorage.removeItem(D1_BOOKMARK_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function invalidateMediaStats() {
+  lazyModCache.get('./components/settings-modal.js')?.invalidateMediaStatsCache?.();
+}
 
 async function uploadMediaWithNotice(params) {
+  const { uploadMediaFile } = await loadLazyModule('./utils/media.js');
   const media = await uploadMediaFile(params);
-  invalidateMediaStatsCache();
+  invalidateMediaStats();
   if (media?.largeWarning) {
     const sizeMb = (Number(media.size) / (1024 * 1024)).toFixed(1);
     showToast(`图片已上传（${sizeMb} MB）；文件偏大，若需节省云端免费额度可适度压缩`);
@@ -95,13 +137,14 @@ function apiUrl(relPath) {
 }
 
 async function apiFetch(relPath, options = {}) {
+  const { headers: extraHeaders, ...restOptions } = options;
   const res = await fetch(apiUrl(relPath), {
     credentials: 'same-origin',
+    ...restOptions,
     headers: {
       'Content-Type': 'application/json',
-      ...(options.headers || {})
-    },
-    ...options
+      ...(extraHeaders || {})
+    }
   });
   const data = await res.json().catch(() => ({}));
   return { ok: res.ok, status: res.status, data };
@@ -254,6 +297,11 @@ function renderUpdateIndicatorDot() {
 
 async function checkForUpdatesInBackground() {
   try {
+    const {
+      loadCachedUpdateState,
+      primeUpdateStatusCache,
+      saveCachedUpdateState
+    } = await loadLazyModule('./components/update-modal.js');
     const cached = loadCachedUpdateState();
     if (cached && cached.currentVersion === appState.appVersion && cached.release?.ok) {
       appState.updateAvailable = Boolean(cached.release.hasUpdate);
@@ -348,6 +396,7 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
     });
 
     if (res.ok && res.data) {
+      if (res.data.d1Bookmark) saveD1Bookmark(res.data.d1Bookmark);
       const rev = Number(res.data.revision ?? res.data.workspace?.revision) || appState.cloudRevision + 1;
       const updAt = res.data.updatedAt || res.data.workspace?.updatedAt || new Date().toISOString();
       appState.cloudRevision = rev;
@@ -512,7 +561,14 @@ function applyAutoSyncPrefsChange(nextPrefs) {
 
 async function pullCloudWorkspaceFromServer({ silent = false } = {}) {
   if (!appState.cloudWorkspace) return false;
-  const res = await apiFetch('./api/workspace', { method: 'GET' });
+  const bookmark = loadD1Bookmark();
+  const res = await apiFetch('./api/workspace', {
+    method: 'GET',
+    headers: bookmark ? { 'X-D1-Bookmark': bookmark } : {}
+  });
+  if (res.ok && res.data?.d1Bookmark) {
+    saveD1Bookmark(res.data.d1Bookmark);
+  }
   if (!res.ok || !res.data?.exists || !res.data?.workspace) {
     if (!silent) {
       showToast(res.data?.error || '云端暂无可拉取的工作区记录', !res.ok);
@@ -625,7 +681,7 @@ function syncQuickCaptureFabVisibility() {
   const sidebarOpen = document.getElementById('app-sidebar')?.classList.contains('is-open');
   const modalOpen = !document.getElementById('modal-backdrop')?.classList.contains('hidden');
   const searchOpen = Boolean(document.getElementById('gsearch-backdrop'));
-  const qcOpen = isQuickCaptureModalOpen();
+  const qcOpen = Boolean(lazyModCache.get('./components/quick-capture-modal.js')?.isQuickCaptureModalOpen?.());
   const cardEditing = Boolean(appState.selectedCard?.editing);
   const shouldHide = authVisible || sidebarOpen || modalOpen || searchOpen || qcOpen || cardEditing;
   fab.classList.toggle('hidden', shouldHide);
@@ -669,8 +725,9 @@ function switchProject(projectId, targetView = 'overview') {
   scheduleCloudWorkspaceSave();
 }
 
-function openCreateProjectFlow() {
+async function openCreateProjectFlow() {
   setMobileMenuOpen(false);
+  const { openProjectModal } = await loadLazyModule('./components/sync-modal.js');
   openProjectModal({
     mode: 'create',
     mediaEnabled: appState.mediaEnabled,
@@ -696,10 +753,11 @@ function openCreateProjectFlow() {
   });
 }
 
-function openEditProjectFlow(projectId) {
+async function openEditProjectFlow(projectId) {
   const proj = (appState.projects || []).find((p) => p.id === projectId);
   if (!proj) return;
   const previousCoverId = proj.coverMediaId || '';
+  const { openProjectModal } = await loadLazyModule('./components/sync-modal.js');
   openProjectModal({
     mode: 'edit',
     project: proj,
@@ -717,8 +775,9 @@ function openEditProjectFlow(projectId) {
         updateProjectMeta(projectId, { title, seal, subtitle, coverMediaId });
         appState.projects = loadProjects();
         if (appState.mediaEnabled && previousCoverId && previousCoverId !== coverMediaId) {
-          deleteMediaFile(previousCoverId)
-            .then(() => invalidateMediaStatsCache())
+          loadLazyModule('./utils/media.js')
+            .then(({ deleteMediaFile }) => deleteMediaFile(previousCoverId))
+            .then(() => invalidateMediaStats())
             .catch(() => {});
         }
         showToast('项目信息已保存');
@@ -740,7 +799,7 @@ function deleteProjectFlow(projectId) {
         method: 'POST',
         body: JSON.stringify({ projectId })
       })
-        .then(() => invalidateMediaStatsCache())
+        .then(() => invalidateMediaStats())
         .catch(() => {});
     }
     if (appState.activeProjectId === projectId) {
@@ -1018,7 +1077,10 @@ function buildNewBlankCard(typeKey) {
   return blank;
 }
 
+let activeRenderSeq = 0;
+
 function renderWorkspace() {
+  const renderSeq = ++activeRenderSeq;
   renderSidebar();
   const container = document.getElementById('workspace-inner');
   try {
@@ -1078,12 +1140,17 @@ function renderWorkspace() {
         maxEdge,
         caption
       }),
-    deleteMedia: (mediaId) =>
-      deleteMediaFile(mediaId).then((ok) => {
-        if (ok) invalidateMediaStatsCache();
-        return ok;
-      }),
-    openLightbox: (url, caption) => openImageLightbox(url, caption),
+    deleteMedia: async (mediaId) => {
+      const { deleteMediaFile } = await loadLazyModule('./utils/media.js');
+      const ok = await deleteMediaFile(mediaId);
+      if (ok) invalidateMediaStats();
+      return ok;
+    },
+    openLightbox: (url, caption) => {
+      loadLazyModule('./utils/media.js')
+        .then(({ openImageLightbox }) => openImageLightbox(url, caption))
+        .catch(() => {});
+    },
     getProjectTitle: () => getActiveProjectTitle(),
     getBaseline: () => getCurrentBaseline(),
     switchProject: (projectId, targetView = 'overview') => switchProject(projectId, targetView),
@@ -1196,7 +1263,7 @@ function renderWorkspace() {
           method: 'POST',
           body: JSON.stringify({ ids: removedMediaIds })
         })
-          .then(() => invalidateMediaStatsCache())
+          .then(() => invalidateMediaStats())
           .catch(() => {});
       }
       appState.selectedCard = {
@@ -1247,49 +1314,61 @@ function renderWorkspace() {
   };
 
   if (appState.selectedCard) {
-    renderCardDetailView(container, appState, actions);
+    const detailPath = './views/card-detail.js';
+    const cachedDetail = lazyModCache.get(detailPath);
+    if (cachedDetail) {
+      cachedDetail.renderCardDetailView(container, appState, actions);
+      return;
+    }
+    loadLazyModule(detailPath)
+      .then((mod) => {
+        if (renderSeq !== activeRenderSeq) return;
+        mod.renderCardDetailView(container, appState, actions);
+        syncQuickCaptureFabVisibility();
+      })
+      .catch(() => showToast('加载卡片详情模块失败，请检查网络连接', true));
     return;
   }
 
-  switch (appState.activeView) {
-    case 'projects':
-      renderProjectsHubView(container, appState, actions);
-      break;
-    case 'overview':
-      renderOverviewView(container, appState, actions);
-      break;
-    case 'beats':
-      renderBeatBoardView(container, appState, actions);
-      break;
-    case 'matrix':
-      renderFactionMatrixView(container, appState, actions);
-      break;
-    case 'graph':
-      renderRelationGraphView(container, appState, actions);
-      break;
-    case 'radar':
-      renderRadarView(container, appState, actions);
-      break;
-    case 'gallery':
-    default:
-      renderGalleryView(container, appState, actions);
-      break;
+  if (appState.activeView === 'overview') {
+    renderOverviewView(container, appState, actions);
+    return;
   }
+
+  const entry = VIEW_MODULE_MAP[appState.activeView] || VIEW_MODULE_MAP.gallery;
+  const cachedView = lazyModCache.get(entry.path);
+  if (cachedView) {
+    cachedView[entry.fn](container, appState, actions);
+    return;
+  }
+  loadLazyModule(entry.path)
+    .then((mod) => {
+      if (renderSeq !== activeRenderSeq) return;
+      mod[entry.fn](container, appState, actions);
+      syncQuickCaptureFabVisibility();
+    })
+    .catch(() => showToast('加载工作台视图失败，请检查网络连接', true));
   } finally {
     syncQuickCaptureFabVisibility();
   }
 }
 
-function toggleDemoMode(forceState = null) {
+async function toggleDemoMode(forceState = null) {
   const next = forceState === null ? !appState.demoMode : Boolean(forceState);
   if (next === appState.demoMode) return;
 
-  appState.demoMode = next;
-  appState.selectedCard = null;
-  appState.graphRuntime = null;
-  appState.filters = { query: '', maturity: '', realm: '', campId: '' };
-
   if (next) {
+    let createDemoSnapshot;
+    try {
+      ({ createDemoSnapshot } = await loadLazyModule('./demo-data.js'));
+    } catch {
+      showToast('加载示例沙盒数据失败，请检查网络连接', true);
+      return;
+    }
+    appState.demoMode = true;
+    appState.selectedCard = null;
+    appState.graphRuntime = null;
+    appState.filters = { query: '', maturity: '', realm: '', campId: '' };
     const demo = createDemoSnapshot();
     appState.demoBaseSnapshot = demo;
     appState.cards = cloneCardsMap(demo.cards);
@@ -1299,6 +1378,10 @@ function toggleDemoMode(forceState = null) {
     applyActiveAppearance();
     showToast('已载入示例沙盒（仅在内存中预览，不写入真实项目）');
   } else {
+    appState.demoMode = false;
+    appState.selectedCard = null;
+    appState.graphRuntime = null;
+    appState.filters = { query: '', maturity: '', realm: '', campId: '' };
     const proj = getActiveProject();
     const fallback = proj?.source === 'primary' ? appState.baseSnapshot : null;
     const loaded = loadProjectData(proj, fallback);
@@ -1321,7 +1404,8 @@ async function loadRealSnapshot(forceRefresh = false) {
   appState.liveNotionMode = res.data.mode === 'notion-live';
 }
 
-function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', accountInitialTab = 'notion') {
+async function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', accountInitialTab = 'notion') {
+  const { openSettingsModal } = await loadLazyModule('./components/settings-modal.js');
   openSettingsModal({
     initialTab,
     accountInitialTab,
@@ -1469,10 +1553,11 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
   });
 }
 
-function openSyncDialog() {
+async function openSyncDialog() {
   const activeProj = getActiveProject();
   const isLocalProj = Boolean(activeProj && activeProj.source === 'local');
   const patch = buildSyncPatch(getCurrentBaseline(), appState.cards, appState.dictionary);
+  const { openSyncModal } = await loadLazyModule('./components/sync-modal.js');
   openSyncModal({
     demoMode: appState.demoMode,
     liveNotionMode: appState.liveNotionMode,
@@ -1602,8 +1687,9 @@ function performUndo() {
   return false;
 }
 
-function openQuickCaptureDialog() {
+async function openQuickCaptureDialog() {
   setMobileMenuOpen(false);
+  const { openQuickCaptureModal } = await loadLazyModule('./components/quick-capture-modal.js');
   openQuickCaptureModal({
     projectTitle: getActiveProjectTitle(),
     activeView: appState.activeView,
@@ -1671,8 +1757,9 @@ function handleLaunchShortcuts() {
   }
 }
 
-function openSearchModalDialog() {
+async function openSearchModalDialog() {
   setMobileMenuOpen(false);
+  const { openGlobalSearchModal } = await loadLazyModule('./components/search-modal.js');
   openGlobalSearchModal({
     cards: appState.cards,
     showPrivate: appState.showPrivate,
@@ -1824,6 +1911,7 @@ function bindGlobalEvents() {
       await flushCloudWorkspaceSave({ keepalive: true });
     }
     await apiFetch('./api/auth/logout', { method: 'POST' });
+    clearD1Bookmark();
     if (appState.cloudWorkspace || appState.liveNotionMode) {
       clearAllWorkshopLocalStorage();
     }
@@ -1937,23 +2025,41 @@ async function bootstrap() {
     }
   });
 
-  const authCheck = await apiFetch('./api/auth/me', { method: 'GET' });
+  const localMeta = loadCloudSyncMeta();
+  const localProjects = loadProjects();
+  const canShortCircuit = !localMeta.dirty && Number(localMeta.revision) > 0 && localProjects.length > 0;
+  const bookmark = loadD1Bookmark();
+  const bootUrl = canShortCircuit
+    ? `./api/bootstrap?knownRevision=${encodeURIComponent(localMeta.revision)}`
+    : './api/bootstrap';
+
+  let bootRes = await apiFetch(bootUrl, {
+    method: 'GET',
+    headers: bookmark ? { 'X-D1-Bookmark': bookmark } : {}
+  });
+  let usedBootstrap = bootRes.status !== 404;
+  if (!usedBootstrap) {
+    bootRes = await apiFetch('./api/auth/me', { method: 'GET' });
+  } else if (bootRes.ok && bootRes.data?.d1Bookmark) {
+    saveD1Bookmark(bootRes.data.d1Bookmark);
+  }
+
   const authScreen = document.getElementById('auth-screen');
   const authForm = document.getElementById('auth-form');
   const authMsg = document.getElementById('auth-message');
   const authErr = document.getElementById('auth-error');
 
-  applyServerCapabilities(authCheck.data);
+  applyServerCapabilities(bootRes.data);
   appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
 
-  if (authCheck.data?.misconfigured) {
+  if (bootRes.data?.misconfigured) {
     authScreen.classList.remove('hidden');
     authForm.classList.add('hidden');
-    authMsg.textContent = authCheck.data.reason || '服务端安全配置不完整，已拒绝访问。';
+    authMsg.textContent = bootRes.data.reason || '服务端安全配置不完整，已拒绝访问。';
     return;
   }
 
-  if (authCheck.data?.authRequired && !authCheck.data?.authenticated) {
+  if (bootRes.data?.authRequired && !bootRes.data?.authenticated) {
     authScreen.classList.remove('hidden');
     authMsg.textContent = '已启用私人访问保护，请输入访问口令（登录后可在左下角「设置 → 账户与集成」中随时修改）。';
     authForm.addEventListener('submit', async (e) => {
@@ -1970,30 +2076,88 @@ async function bootstrap() {
         return;
       }
       authScreen.classList.add('hidden');
-      const refreshedMe = await apiFetch('./api/auth/me', { method: 'GET' });
-      if (refreshedMe.ok && refreshedMe.data) {
-        applyServerCapabilities(refreshedMe.data);
-        appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
+      const postLoginMeta = loadCloudSyncMeta();
+      const postLoginProjects = loadProjects();
+      const postShortCircuit =
+        !postLoginMeta.dirty && Number(postLoginMeta.revision) > 0 && postLoginProjects.length > 0;
+      const postBookmark = loadD1Bookmark();
+      const nextBootUrl = postShortCircuit
+        ? `./api/bootstrap?knownRevision=${encodeURIComponent(postLoginMeta.revision)}`
+        : './api/bootstrap';
+      let refreshedBoot = await apiFetch(nextBootUrl, {
+        method: 'GET',
+        headers: postBookmark ? { 'X-D1-Bookmark': postBookmark } : {}
+      });
+      if (refreshedBoot.status === 404) {
+        const refreshedMe = await apiFetch('./api/auth/me', { method: 'GET' });
+        if (refreshedMe.ok && refreshedMe.data) {
+          applyServerCapabilities(refreshedMe.data);
+          appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
+        }
+        await initWorkspace(null);
+        return;
       }
-      await initWorkspace();
+      if (refreshedBoot.ok && refreshedBoot.data) {
+        if (refreshedBoot.data.d1Bookmark) saveD1Bookmark(refreshedBoot.data.d1Bookmark);
+        applyServerCapabilities(refreshedBoot.data);
+        appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
+        await initWorkspace(refreshedBoot.data);
+        return;
+      }
+      await initWorkspace(null);
     });
     return;
   }
 
-  await initWorkspace();
+  await initWorkspace(usedBootstrap && bootRes.ok ? bootRes.data : null);
 }
 
-async function initWorkspace() {
-  await loadRealSnapshot(false);
+async function initWorkspace(bootData = null) {
+  if (bootData && (bootData.snapshot || bootData.snapshotError)) {
+    if (bootData.snapshot) {
+      appState.baseSnapshot = bootData.snapshot;
+      appState.liveNotionMode = bootData.snapshot.mode === 'notion-live';
+    }
+    if (bootData.snapshotError) {
+      showToast(bootData.snapshotError, true);
+    }
+  } else {
+    await loadRealSnapshot(false);
+  }
 
   let startupFlushMode = null;
   let startupConflictToast = false;
+  let usedUnchangedShortcut = false;
 
   if (appState.cloudWorkspace) {
-    const cloudRes = await apiFetch('./api/workspace', { method: 'GET' });
+    let cloudRes;
+    if (bootData && 'workspaceResult' in bootData) {
+      cloudRes = {
+        ok: Boolean(bootData.workspaceResult),
+        data: bootData.workspaceResult || { error: '读取云端工作区失败，暂时使用本机缓存' }
+      };
+    } else {
+      const bookmark = loadD1Bookmark();
+      cloudRes = await apiFetch('./api/workspace', {
+        method: 'GET',
+        headers: bookmark ? { 'X-D1-Bookmark': bookmark } : {}
+      });
+    }
+
+    if (cloudRes.ok && cloudRes.data?.d1Bookmark) {
+      saveD1Bookmark(cloudRes.data.d1Bookmark);
+    }
+
     const localMeta = loadCloudSyncMeta();
 
-    if (cloudRes.ok && cloudRes.data?.exists && cloudRes.data?.workspace) {
+    if (cloudRes.ok && cloudRes.data?.unchanged && !localMeta.dirty) {
+      appState.cloudRevision = Number(cloudRes.data.revision) || localMeta.revision;
+      appState.cloudUpdatedAt = cloudRes.data.updatedAt || localMeta.updatedAt || null;
+      appState.cloudSyncStatus = 'synced';
+      appState.cloudSyncError = '';
+      appState.cloudConflictWorkspace = null;
+      usedUnchangedShortcut = true;
+    } else if (cloudRes.ok && cloudRes.data?.exists && cloudRes.data?.workspace) {
       const ws = cloudRes.data.workspace;
       const cloudRev = Number(ws.revision) || 0;
 
@@ -2040,8 +2204,17 @@ async function initWorkspace() {
   const preferredId = params.get('project');
   appState.activeProjectId = getActiveProjectId(appState.projects, preferredId);
 
+  if (usedUnchangedShortcut) {
+    const localSnapshotWorkspace = exportFullWorkspace(undefined, {
+      activeProjectId: appState.activeProjectId,
+      baseSnapshot: appState.baseSnapshot,
+      liveNotionMode: appState.liveNotionMode
+    });
+    recordSyncedProjectMapFromPayload(localSnapshotWorkspace);
+  }
+
   if (params.get('demo') === '1') {
-    toggleDemoMode(true);
+    await toggleDemoMode(true);
     handleLaunchShortcuts();
     return;
   }

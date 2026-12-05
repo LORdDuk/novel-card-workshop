@@ -10,3 +10,18 @@
   ! Content-Security-Policy
   Cache-Control: no-cache, no-store, must-revalidate
   Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self'
+
+/js/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/styles/*
+  Cache-Control: public, max-age=300, stale-while-revalidate=86400
+
+/*.png
+  Cache-Control: public, max-age=604800
+
+/*.svg
+  Cache-Control: public, max-age=604800
+
+/*.ico
+  Cache-Control: public, max-age=604800

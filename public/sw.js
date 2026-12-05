@@ -1,13 +1,13 @@
 /**
- * 卡片工坊离线外壳 Service Worker（v2.3.0）
+ * 卡片工坊离线外壳 Service Worker（v2.3.1）
  *
  * 隐私与安全铁律：
  * - 绝不拦截、读取或缓存任何 /api/*、私有媒体或跨源响应；
- * - 仅对同源静态应用外壳采用 Network-First（联网优先拉新并回写缓存，离线回退）；
+ * - 仅对同源静态应用外壳采用 Stale-While-Revalidate（本地缓存秒开 + 后台静默更新，离线兜底）；
  * - 确保私人小说创作数据始终由主页面按会话周期受控托管。
  */
 
-const CACHE_VERSION = '2.3.0';
+const CACHE_VERSION = '2.3.1';
 const SHELL_CACHE_PREFIX = 'card-workshop-shell-';
 const SHELL_CACHE = `${SHELL_CACHE_PREFIX}v${CACHE_VERSION}`;
 
@@ -18,9 +18,6 @@ const PRECACHE_URLS = [
   './site.webmanifest',
   './favicon.svg',
   './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png',
-  './apple-touch-icon.png',
   './js/app.js',
   './js/demo-data.js',
   './js/components/account-modal.js',
@@ -105,6 +102,18 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+async function revalidateCache(cache, cacheKey, request) {
+  try {
+    const networkRes = await fetch(request);
+    if (isCacheableResponse(networkRes)) {
+      await cache.put(cacheKey, networkRes.clone());
+    }
+    return networkRes;
+  } catch {
+    return null;
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (!isCacheableStaticRequest(request)) return;
@@ -112,25 +121,22 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       (async () => {
-        try {
-          const networkRes = await fetch(request);
-          if (isCacheableResponse(networkRes)) {
-            const cache = await caches.open(SHELL_CACHE);
-            await cache.put('./index.html', networkRes.clone());
-          }
-          return networkRes;
-        } catch {
-          const cache = await caches.open(SHELL_CACHE);
-          return (
-            (await cache.match(request, { ignoreSearch: true })) ||
-            (await cache.match('./index.html')) ||
-            (await cache.match('./')) ||
-            new Response('当前处于离线状态且尚未缓存应用外壳', {
-              status: 503,
-              headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-            })
-          );
+        const cache = await caches.open(SHELL_CACHE);
+        const cached =
+          (await cache.match(request, { ignoreSearch: true })) ||
+          (await cache.match('./index.html')) ||
+          (await cache.match('./'));
+        const networkPromise = revalidateCache(cache, './index.html', request);
+        if (cached) {
+          event.waitUntil(networkPromise);
+          return cached;
         }
+        const networkRes = await networkPromise;
+        if (networkRes) return networkRes;
+        return new Response('当前处于离线状态且尚未缓存应用外壳', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        });
       })()
     );
     return;
@@ -138,19 +144,16 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
-      try {
-        const networkRes = await fetch(request);
-        if (isCacheableResponse(networkRes)) {
-          const cache = await caches.open(SHELL_CACHE);
-          await cache.put(request, networkRes.clone());
-        }
-        return networkRes;
-      } catch {
-        const cache = await caches.open(SHELL_CACHE);
-        const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
-        if (cached) return cached;
-        return new Response('', { status: 503, statusText: 'Offline' });
+      const cache = await caches.open(SHELL_CACHE);
+      const cached = (await cache.match(request)) || (await cache.match(request, { ignoreSearch: true }));
+      const networkPromise = revalidateCache(cache, request, request);
+      if (cached) {
+        event.waitUntil(networkPromise);
+        return cached;
       }
+      const networkRes = await networkPromise;
+      if (networkRes) return networkRes;
+      return new Response('', { status: 503, statusText: 'Offline' });
     })()
   );
 });

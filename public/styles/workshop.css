@@ -1047,10 +1047,16 @@ summary,
 }
 
 .workspace-inner {
-  max-width: 1120px;
+  width: 100%;
+  max-width: 1480px;
+  margin-inline: auto;
   display: flex;
   flex-direction: column;
   gap: 28px;
+}
+
+.workspace-inner:has(.graph-box) {
+  max-width: 1680px;
 }
 
 /* ---------------- 页面头部与按钮 ---------------- */
@@ -1067,7 +1073,7 @@ summary,
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: 600px;
+  max-width: 780px;
   min-width: 0;
 }
 
@@ -1895,14 +1901,13 @@ summary,
 }
 
 .detail-columns {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 48px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+  align-items: start;
+  gap: 40px;
 }
 
 .detail-main-col {
-  flex: 999 1 520px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1910,8 +1915,6 @@ summary,
 }
 
 .detail-side-col {
-  flex: 1 1 280px;
-  max-width: 320px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2727,8 +2730,12 @@ summary,
 
 .overview-deck-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+.overview-deck-grid:has(.is-empty) {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 
 .overview-deck-tile {
@@ -3018,7 +3025,7 @@ summary,
 
 .projects-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 16px;
 }
 
@@ -4492,7 +4499,130 @@ summary,
   line-height: 1.45;
 }
 
-/* ---------------- 响应式适配（移动端 < 900px） ---------------- */
+/* ---------------- 启动骨架屏 ---------------- */
+
+.boot-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.boot-skeleton-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.boot-skeleton-block,
+.boot-skeleton-bar,
+.boot-skeleton-tile,
+.boot-skeleton-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    90deg,
+    var(--surface) 25%,
+    var(--surface-muted) 50%,
+    var(--surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: boot-shimmer 1.6s ease-in-out infinite;
+}
+
+.boot-skeleton-block.is-title {
+  width: min(280px, 65%);
+  height: 36px;
+}
+
+.boot-skeleton-block.is-sub {
+  width: min(420px, 85%);
+  height: 18px;
+}
+
+.boot-skeleton-bar {
+  height: 54px;
+}
+
+.boot-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.boot-skeleton-tile {
+  height: 86px;
+}
+
+.boot-skeleton-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 20px;
+}
+
+.boot-skeleton-panel {
+  height: 240px;
+}
+
+.boot-skeleton-panel.is-short {
+  height: 180px;
+}
+
+@keyframes boot-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------------- 响应式适配（宽屏 >= 1680px / 中屏 <= 1100px / 移动端 <= 900px & <= 640px） ---------------- */
+
+@media (min-width: 1680px) {
+  .overview-deck-grid:not(:has(.is-empty)) {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .overview-deck-grid:not(:has(.is-empty)) .overview-tile-main {
+    padding: 14px 36px 12px 14px;
+  }
+
+  .graph-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .overview-deck-grid {
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  }
+
+  .overview-columns,
+  .camp-ledger-grid,
+  .graph-layout,
+  .detail-columns,
+  .boot-skeleton-cols {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-columns {
+    gap: 28px;
+  }
+
+  .detail-side-col {
+    max-width: 100%;
+  }
+
+  .graph-inspector {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .ledger-col + .ledger-col {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+}
 
 @media (max-width: 900px) {
   .mobile-bar {
@@ -4657,6 +4787,33 @@ summary,
   .lightbox-close {
     top: 8px;
     right: 8px;
+  }
+
+  .boot-skeleton-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .overview-deck-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .overview-deck-grid:not(:has(.is-empty)) .overview-deck-tile:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .overview-deck-grid:has(.is-empty) {
+    grid-template-columns: 1fr;
+  }
+
+  .card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .page-title {
+    font-size: 22px;
   }
 }
 
