@@ -557,7 +557,7 @@ function renderReadOnlyGallerySection(card) {
               data-lightbox-caption="${escapeHtml(item.caption || card.title || '')}"
               aria-label="放大查看 ${escapeHtml(item.caption || card.title || '插画')}"
             >
-              <img src="${escapeHtml(mediaUrl(item.id))}" alt="${escapeHtml(item.caption || card.title || '插画')}" loading="lazy" />
+              <img src="${escapeHtml(mediaUrl(item.id))}" alt="${escapeHtml(item.caption || card.title || '插画')}" loading="lazy" decoding="async" />
             </button>
             ${item.caption ? `<figcaption class="detail-gallery-caption">${escapeHtml(item.caption)}</figcaption>` : ''}
           </figure>
@@ -591,7 +591,7 @@ function renderEditMediaPanel(typeKey, draft, state) {
         <div id="detail-cover-preview-box" class="media-main-preview${typeKey === 'char' ? ' is-portrait' : ''}">
           ${
             coverId
-              ? `<img src="${escapeHtml(mediaUrl(coverId))}" alt="${escapeHtml(draft.title || '主图')}" />`
+              ? `<img src="${escapeHtml(mediaUrl(coverId))}" alt="${escapeHtml(draft.title || '主图')}" decoding="async" />`
               : `<span class="media-empty-hint">${
                   state.demoMode
                     ? '演示沙盒下不支持上传图片'
@@ -621,7 +621,7 @@ function renderEditMediaPanel(typeKey, draft, state) {
                   .map(
                     (g, idx) => `
                   <div class="media-gallery-edit-item" data-gallery-idx="${idx}">
-                    <img src="${escapeHtml(mediaUrl(g.id))}" alt="" />
+                    <img src="${escapeHtml(mediaUrl(g.id))}" alt="" loading="lazy" decoding="async" />
                     <input
                       type="text"
                       class="input-control media-caption-input"
@@ -797,7 +797,7 @@ export function renderCardDetailView(container, state, actions) {
                 data-lightbox-caption="${escapeHtml(draft.title || '人物立绘')}"
                 aria-label="放大查看人物画像"
               >
-                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '人物画像')}" />
+                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '人物画像')}" decoding="async" />
               </button>
             `
             : ''
@@ -815,7 +815,7 @@ export function renderCardDetailView(container, state, actions) {
                 data-lightbox-caption="${escapeHtml(draft.title || '主视觉配图')}"
                 aria-label="放大查看主图"
               >
-                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" />
+                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" decoding="async" />
               </button>
             </div>
           `
@@ -928,7 +928,7 @@ export function renderCardDetailView(container, state, actions) {
   const refreshCoverPreview = () => {
     if (coverPreviewEl) {
       coverPreviewEl.innerHTML = draft.coverMediaId
-        ? `<img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" />`
+        ? `<img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" decoding="async" />`
         : `<span class="media-empty-hint">${
             state.demoMode
               ? '演示沙盒下不支持上传图片'
@@ -999,7 +999,7 @@ export function renderCardDetailView(container, state, actions) {
       .map(
         (g, idx) => `
           <div class="media-gallery-edit-item" data-gallery-idx="${idx}">
-            <img src="${escapeHtml(mediaUrl(g.id))}" alt="" />
+            <img src="${escapeHtml(mediaUrl(g.id))}" alt="" loading="lazy" decoding="async" />
             <input
               type="text"
               class="input-control media-caption-input"

@@ -76,6 +76,7 @@ export function mountUpdatePanel({
   showToast,
   demoMode = false,
   onUpdateBadgeChange,
+  onBeforeLocalUpdate = null,
   initialAppVersion = '',
   initialWorkspaceStorage = 'none',
   initialCanPersist = false
@@ -99,7 +100,7 @@ export function mountUpdatePanel({
     ? { ...cachedUpdateStatus }
     : hasInitialMeta
       ? {
-          currentVersion: initialAppVersion || '2.2.1',
+          currentVersion: initialAppVersion || '2.2.2',
           repo: 'LORdDuk/novel-card-workshop',
           environment: fallbackEnv,
           canPersist: Boolean(initialCanPersist),
@@ -439,7 +440,7 @@ export function mountUpdatePanel({
 
     const prevScroll = bodyEl.scrollTop;
     const info = state.status || {
-      currentVersion: '2.2.1',
+      currentVersion: '2.2.2',
       repo: 'LORdDuk/novel-card-workshop',
       environment: 'serverless',
       canPersist: false,
@@ -594,6 +595,14 @@ export function mountUpdatePanel({
       state.hookError = '';
       render();
       try {
+        if (typeof onBeforeLocalUpdate === 'function') {
+          const guard = await onBeforeLocalUpdate();
+          if (guard && guard.ok === false) {
+            state.error = guard.error || '请先保存未同步草稿后再执行更新';
+            showToast?.(state.error, true);
+            return;
+          }
+        }
         const res = await apiFetch('./api/update/apply', {
           method: 'POST',
           body: JSON.stringify({ target: 'local', restart: true })

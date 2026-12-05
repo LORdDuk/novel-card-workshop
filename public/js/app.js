@@ -66,7 +66,7 @@ import { renderFactionMatrixView } from './views/faction-matrix.js';
 import { renderRelationGraphView } from './views/relation-graph.js';
 import { renderRadarView } from './views/radar.js';
 import { renderCardDetailView } from './views/card-detail.js';
-import { openSettingsModal } from './components/settings-modal.js';
+import { invalidateMediaStatsCache, openSettingsModal } from './components/settings-modal.js';
 import { openGlobalSearchModal } from './components/search-modal.js';
 import { openProjectModal, openSyncModal } from './components/sync-modal.js';
 import {
@@ -77,6 +77,16 @@ import {
 import { deleteMediaFile, openImageLightbox, uploadMediaFile } from './utils/media.js';
 
 const SIDEBAR_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
+
+async function uploadMediaWithNotice(params) {
+  const media = await uploadMediaFile(params);
+  invalidateMediaStatsCache();
+  if (media?.largeWarning) {
+    const sizeMb = (Number(media.size) / (1024 * 1024)).toFixed(1);
+    showToast(`图片已上传（${sizeMb} MB）；文件偏大，若需节省云端免费额度可适度压缩`);
+  }
+  return media;
+}
 
 function apiUrl(relPath) {
   return new URL(relPath, window.location.href).toString();
@@ -648,7 +658,7 @@ function openCreateProjectFlow() {
     mediaEnabled: appState.mediaEnabled,
     demoMode: appState.demoMode,
     onUploadCover: (file) =>
-      uploadMediaFile({
+      uploadMediaWithNotice({
         file,
         projectId: 'proj_new_draft',
         role: 'book-cover',
@@ -678,7 +688,7 @@ function openEditProjectFlow(projectId) {
     mediaEnabled: appState.mediaEnabled,
     demoMode: appState.demoMode,
     onUploadCover: (file) =>
-      uploadMediaFile({
+      uploadMediaWithNotice({
         file,
         projectId: proj.id,
         role: 'book-cover',
@@ -689,7 +699,9 @@ function openEditProjectFlow(projectId) {
         updateProjectMeta(projectId, { title, seal, subtitle, coverMediaId });
         appState.projects = loadProjects();
         if (appState.mediaEnabled && previousCoverId && previousCoverId !== coverMediaId) {
-          deleteMediaFile(previousCoverId).catch(() => {});
+          deleteMediaFile(previousCoverId)
+            .then(() => invalidateMediaStatsCache())
+            .catch(() => {});
         }
         showToast('项目信息已保存');
         renderWorkspace();
@@ -709,7 +721,9 @@ function deleteProjectFlow(projectId) {
       apiFetch('./api/media/cleanup', {
         method: 'POST',
         body: JSON.stringify({ projectId })
-      }).catch(() => {});
+      })
+        .then(() => invalidateMediaStatsCache())
+        .catch(() => {});
     }
     if (appState.activeProjectId === projectId) {
       const nextActive = nextProjects[0]?.id || DEFAULT_PROJECT_ID;
@@ -1037,7 +1051,7 @@ function renderWorkspace() {
     openSearch: () => openSearchModalDialog(),
     getReverseRefs: (typeKey, cardId) => findReverseReferences(appState.cards, typeKey, cardId),
     uploadMedia: (file, { cardId = '', role = 'gallery', maxEdge = 1600, caption = '' } = {}) =>
-      uploadMediaFile({
+      uploadMediaWithNotice({
         file,
         projectId: appState.activeProjectId || DEFAULT_PROJECT_ID,
         cardId,
@@ -1045,7 +1059,11 @@ function renderWorkspace() {
         maxEdge,
         caption
       }),
-    deleteMedia: (mediaId) => deleteMediaFile(mediaId),
+    deleteMedia: (mediaId) =>
+      deleteMediaFile(mediaId).then((ok) => {
+        if (ok) invalidateMediaStatsCache();
+        return ok;
+      }),
     openLightbox: (url, caption) => openImageLightbox(url, caption),
     getProjectTitle: () => getActiveProjectTitle(),
     getBaseline: () => getCurrentBaseline(),
@@ -1158,7 +1176,9 @@ function renderWorkspace() {
         apiFetch('./api/media/cleanup', {
           method: 'POST',
           body: JSON.stringify({ ids: removedMediaIds })
-        }).catch(() => {});
+        })
+          .then(() => invalidateMediaStatsCache())
+          .catch(() => {});
       }
       appState.selectedCard = {
         typeKey,
@@ -1387,6 +1407,8 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
       cloudRevision: appState.cloudRevision,
       cloudUpdatedAt: appState.cloudUpdatedAt,
       cloudNextSyncAt: appState.cloudNextSyncAt,
+      mediaEnabled: appState.mediaEnabled,
+      apiFetch,
       showToast,
       onChangeAutoSync: (nextPrefs) => applyAutoSyncPrefsChange(nextPrefs),
       onSyncNow: () => flushCloudWorkspaceSave({ manualToast: true })
@@ -1398,6 +1420,24 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
       initialAppVersion: appState.appVersion || '',
       initialWorkspaceStorage: appState.workspaceStorage || 'none',
       initialCanPersist: Boolean(appState.canPersist),
+      onBeforeLocalUpdate: async () => {
+        if (!appState.demoMode && appState.cloudSyncStatus === 'conflict') {
+          return {
+            ok: false,
+            error: '当前存在未解决的同步冲突，请先打开「同步」处理后再更新重启'
+          };
+        }
+        if (!appState.demoMode && appState.cloudWorkspace && (cloudSaveTimer || loadCloudSyncMeta().dirty)) {
+          const flushed = await flushCloudWorkspaceSave({ manualToast: false });
+          if (!flushed) {
+            return {
+              ok: false,
+              error: '更新前自动保存未完成，请先手动保存改动后再试'
+            };
+          }
+        }
+        return { ok: true };
+      },
       onUpdateBadgeChange: (hasUpdate) => {
         appState.updateAvailable = Boolean(hasUpdate);
         renderUpdateIndicatorDot();

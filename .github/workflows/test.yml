@@ -1,0 +1,42 @@
+name: CI Tests & Privacy Hygiene
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Run zero-dependency test suite
+        run: npm test
+      - name: Verify repository contains zero leaked IDs or credentials
+        run: |
+          node -e '
+            const fs = require("fs");
+            const wrangler = fs.readFileSync("wrangler.jsonc", "utf8");
+            if (/^\s*"account_id"\s*:/m.test(wrangler)) {
+              console.error("Active account_id must not be committed in wrangler.jsonc");
+              process.exit(1);
+            }
+            const activeLines = wrangler.split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
+            if (/"[0-9a-f]{32}"|"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/i.test(activeLines)) {
+              console.error("Real Cloudflare UUID found in active wrangler.jsonc lines");
+              process.exit(1);
+            }
+            const envExample = fs.readFileSync(".env.example", "utf8");
+            if (/(ntn_|secret_)[A-Za-z0-9]{12,}/.test(envExample)) {
+              console.error("Real Notion token found in .env.example");
+              process.exit(1);
+            }
+            console.log("Privacy & config hygiene check passed.");
+          '

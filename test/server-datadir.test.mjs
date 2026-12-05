@@ -58,6 +58,15 @@ describe('local DATA_DIR persistence and isolation', () => {
       assert.match(wsRaw, /《测试书》/);
       const binStat = await fs.stat(path.join(paths.localMediaDir, `${uploaded.media.id}.bin`));
       assert.ok(binStat.size > 0);
+
+      const statsRes = await fetch(`${baseUrl}/api/media/stats`);
+      assert.equal(statsRes.status, 200);
+      const statsJson = await statsRes.json();
+      assert.equal(statsJson.enabled, true);
+      assert.equal(statsJson.storage, 'local-disk');
+      assert.equal(statsJson.count, 1);
+      assert.equal(statsJson.totalBytes, PNG_1X1_BYTES.byteLength);
+      assert.equal(statsJson.quotaBytes, null);
     } finally {
       await new Promise((resolve) => server.close(resolve));
       await fs.rm(tmpDir, { recursive: true, force: true });

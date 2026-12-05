@@ -8,9 +8,9 @@
 
 | 使用场景 | 推荐方案 | 数据落盘位置 | 特点 |
 | :--- | :--- | :--- | :--- |
-| **纯个人桌面创作 / 零配置试用** | 直接运行 `node server.mjs` | 本地 `data/`（或自定义 `DATA_DIR`） | 无需域名与外网，开箱即用 |
-| **NAS / Linux VPS 自托管** | [`docker-compose.yml`](./docker-compose.yml) | Docker 持久化卷 `/app/data` | 一键后台守护运行、不丢数据 |
-| **多设备随时在线（免费全功能）** | Cloudflare Workers（D1 + 私有 R2 + KV） | Cloudflare 全球边缘加密存储 | 免服务器运维，原生支持多书图库与 WAF 盾 |
+| **纯个人桌面创作 / 零配置试用** | 直接运行 `node server.mjs` | 本地 `data/`（或自定义 `DATA_DIR`） | 无需域名与外网，零延迟，开箱即用 |
+| **中国大陆直连 / NAS / VPS 自托管（推荐国内用户）** | [`docker-compose.yml`](./docker-compose.yml) | Docker 持久化卷 `/app/data` | 一键守护运行、内置健康检查、国内直连免跨境延迟 |
+| **海外 / 多设备随时在线（免费全功能）** | Cloudflare Workers（D1 + 私有 R2 + KV） | Cloudflare 全球边缘加密存储 | 免服务器运维，原生支持多书图库与 WAF 盾（大陆直连晚高峰可能受跨境网络波动影响） |
 | **需要 Notion 双写同步** | 任意云端方案 + 页面内连 Notion | D1 / KV + Notion 数据库 | 随时连接，Token `AES-256-GCM` 加密保存 |
 
 ---
@@ -94,8 +94,8 @@ node server.mjs
 - **Publish directory**：`public`（已在 [`netlify.toml`](./netlify.toml) 中预设）
 - 在 **Site configuration → Environment variables** 填入所有变量后触发部署。
 
-### 5. Docker Compose（NAS / VPS 自托管）
-项目已内置 [`docker-compose.yml`](./docker-compose.yml)（默认启用 `HOST=0.0.0.0` 与 `DATA_DIR=/app/data` 持久化卷）：
+### 5. Docker Compose（NAS / VPS 自托管，内置健康检查）
+项目已内置 [`docker-compose.yml`](./docker-compose.yml)（默认启用 `HOST=0.0.0.0`、`DATA_DIR=/app/data` 持久化卷与每 30 秒自动检测 `/api/health` 的原生 `healthcheck`）：
 
 ```bash
 cp .env.example .env

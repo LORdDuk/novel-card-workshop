@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-67%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="67 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-77%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="77 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.2.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.2.2"><img src="https://img.shields.io/badge/Release-v2.2.2-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.2.2" /></a>
 </p>
 
 <p>
@@ -134,7 +134,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.2.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.2.2.zip 后进入目录
 node server.mjs
 ```
 
@@ -156,7 +156,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 13 个套件、67 项断言）
+# 等价于 node --test test/*.test.mjs（共 13 个套件、77 项断言）
 ```
 
 ---
@@ -167,11 +167,11 @@ npm test
 
 | 运行环境 | 适配文件 | 存储与特性说明 |
 | :--- | :--- | :--- |
-| **本机桌面** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认即时自动保存至本地 `DATA_DIR` |
-| **Docker Compose** | [`docker-compose.yml`](./docker-compose.yml) | 一键挂载 `/app/data` 持久化卷守护运行 |
-| **Cloudflare Workers（推荐）** | [`worker.mjs`](./worker.mjs) · [`wrangler.jsonc`](./wrangler.jsonc) | Static Assets + `WORKSHOP_DB`(D1 多书主库) + `WORKSHOP_R2`(私有图库) + `WORKSHOP_KV`(KV 配置与无损平滑迁移) |
+| **本机桌面（零延迟）** | [`server.mjs`](./server.mjs) | `node server.mjs`，默认即时自动保存至本地 `DATA_DIR` |
+| **Docker Compose（国内直连 / 自托管推荐）** | [`docker-compose.yml`](./docker-compose.yml) | 一键挂载 `/app/data` 持久化卷守护运行（内置 `/api/health` 健康检查），国内访问免跨境延迟 |
+| **Cloudflare Workers（海外 / 代理多端推荐）** | [`worker.mjs`](./worker.mjs) · [`wrangler.jsonc`](./wrangler.jsonc) | Static Assets + `WORKSHOP_DB`(D1 按书差异加密主库) + `WORKSHOP_R2`(私有图库，带 10GB 用量统计) + `WORKSHOP_KV` |
 | **Cloudflare Pages** | [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js) | 输出目录 `public`，支持绑定 `WORKSHOP_KV` / `WORKSHOP_DB` / `WORKSHOP_R2` |
-| **Vercel** | [`vercel.json`](./vercel.json) · [`api/[...route].mjs`](./api/%5B...route%5D.mjs) | 静态目录 `public`，无 Build Command |
+| **Vercel** | [`vercel.json`](./vercel.json) · [`api/[...route].mjs`](./api/%5B...route%5D.mjs) | 静态目录 `public`，无 Build Command，已内置安全响应头 |
 | **Netlify** | [`netlify.toml`](./netlify.toml) · [`netlify/functions/api.mjs`](./netlify/functions/api.mjs) | 发布目录 `public`，零构建即部署 |
 
 ### 默认纵深安全保障（详见 [`SECURITY.md`](./SECURITY.md)）

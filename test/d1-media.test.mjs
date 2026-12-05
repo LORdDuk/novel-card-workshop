@@ -9,6 +9,7 @@ function createMockD1Database() {
   const meta = new Map();
   const projects = new Map();
   const media = new Map();
+  const stats = { projectUpserts: 0, globalAppearanceWrites: 0 };
 
   const makeStmt = (sql) => {
     let args = [];
@@ -23,6 +24,7 @@ function createMockD1Database() {
           return { success: true };
         }
         if (s.startsWith('INSERT INTO workshop_projects')) {
+          stats.projectUpserts += 1;
           projects.set(args[0], {
             id: args[0],
             sort_order: args[1],
@@ -42,6 +44,9 @@ function createMockD1Database() {
           return { success: true };
         }
         if (s.startsWith('INSERT INTO workshop_meta')) {
+          if (args[0] === 'global_appearance_enc') {
+            stats.globalAppearanceWrites += 1;
+          }
           meta.set(args[0], { key: args[0], value: args[1], updated_at: args[2] });
           return { success: true };
         }
@@ -90,6 +95,15 @@ function createMockD1Database() {
             .map((r) => ({ id: r.id, r2_key: r.r2_key }));
           return { results: rows };
         }
+        if (s.includes('FROM workshop_media') && s.includes('SUM(size_bytes)')) {
+          let count = 0;
+          let totalBytes = 0;
+          for (const row of media.values()) {
+            count += 1;
+            totalBytes += Number(row.size_bytes) || 0;
+          }
+          return { results: [{ count, total_bytes: totalBytes }] };
+        }
         return { results: [] };
       }
     };
@@ -100,6 +114,7 @@ function createMockD1Database() {
     _meta: meta,
     _projects: projects,
     _media: media,
+    _stats: stats,
     prepare: (sql) => makeStmt(sql),
     async batch(stmts) {
       const out = [];
@@ -358,5 +373,171 @@ describe('D1 multi-book workspace, lossless KV->D1 migration & private R2 media 
     assert.equal(put2.status, 200);
     assert.equal(r2._objs.has(`media/${mediaId}`), false);
     assert.equal(db._media.has(mediaId), false);
+  });
+
+  it('writes only modified books and changed meta keys on subsequent D1 workspace saves', async () => {
+    const db = createMockD1Database();
+    const kv = createMockKv();
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'secret-d1-diff-write-test',
+      WORKSHOP_KV: kv,
+      WORKSHOP_DB: db
+    };
+
+    const initialPayload = {
+      activeProjectId: 'proj_default',
+      projects: [
+        { id: 'proj_default', title: '《第一部》', source: 'primary' },
+        { id: 'proj_second', title: '《第二部》', source: 'local' }
+      ],
+      projectData: {
+        proj_default: {
+          cards: { ...createEmptySnapshot().cards, char: [{ id: 'c1', title: '沈砚' }] },
+          dictionary: { realms: ['北境'], volumes: [], worldTracks: [], tabooWords: [] }
+        },
+        proj_second: {
+          cards: { ...createEmptySnapshot().cards, char: [{ id: 'c2', title: '林雾' }] },
+          dictionary: { realms: ['雾海'], volumes: [], worldTracks: [], tabooWords: [] }
+        }
+      },
+      appearance: {
+        global: { theme: 'xuan', bgPattern: 'solid', font: 'wenkai', fontSize: 'standard' },
+        overrides: {}
+      }
+    };
+
+    const first = await saveWorkspace(env, {}, initialPayload, { expectedRevision: 0 });
+    assert.equal(first.ok, true);
+    assert.equal(db._stats.projectUpserts, 2);
+    assert.equal(db._stats.globalAppearanceWrites, 1);
+
+    db._stats.projectUpserts = 0;
+    db._stats.globalAppearanceWrites = 0;
+
+    // Modify ONLY proj_second while keeping proj_default, activeProjectId, and global appearance identical
+    const secondPayload = {
+      ...initialPayload,
+      projectData: {
+        ...initialPayload.projectData,
+        proj_second: {
+          cards: { ...createEmptySnapshot().cards, char: [{ id: 'c2', title: '林雾（修订）' }] },
+          dictionary: { realms: ['雾海'], volumes: [], worldTracks: [], tabooWords: [] }
+        }
+      }
+    };
+
+    const second = await saveWorkspace(env, {}, secondPayload, { expectedRevision: 1 });
+    assert.equal(second.ok, true);
+    assert.equal(second.workspace.revision, 2);
+    assert.equal(db._stats.projectUpserts, 1);
+    assert.equal(db._stats.globalAppearanceWrites, 0);
+
+    const cookie = await loginCookie(env);
+    const loadedRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
+      env
+    );
+    const loadedJson = await loadedRes.json();
+    assert.equal(loadedJson.workspace.projectData.proj_default.cards.char[0].title, '沈砚');
+    assert.equal(loadedJson.workspace.projectData.proj_second.cards.char[0].title, '林雾（修订）');
+  });
+
+  it('reports R2 media stats via GET /api/media/stats and handles R2 write failures & missing deletes cleanly', async () => {
+    const kv = createMockKv();
+    const db = createMockD1Database();
+    const r2 = createMockR2();
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'secret-media-stats-test',
+      WORKSHOP_KV: kv,
+      WORKSHOP_DB: db,
+      WORKSHOP_R2: r2
+    };
+    const cookie = await loginCookie(env);
+
+    const tinyWebp = createTinyWebP();
+    const upRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/media?projectId=proj_default&role=portrait', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'image/webp' },
+        body: tinyWebp
+      }),
+      env
+    );
+    assert.equal(upRes.status, 201);
+
+    const statsRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/media/stats', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(statsRes.status, 200);
+    const statsJson = await statsRes.json();
+    assert.equal(statsJson.enabled, true);
+    assert.equal(statsJson.storage, 'cloudflare-r2');
+    assert.equal(statsJson.count, 1);
+    assert.equal(statsJson.totalBytes, tinyWebp.byteLength);
+    assert.equal(statsJson.quotaBytes, 10 * 1024 * 1024 * 1024);
+
+    // Deleting a non-existent media ID completes gracefully
+    const delMissing = await handleApiRequest(
+      new Request('https://novel.example.com/api/media/med_000011112222', {
+        method: 'DELETE',
+        headers: { Cookie: cookie }
+      }),
+      env
+    );
+    assert.equal(delMissing.status, 200);
+
+    // R2 storage failure propagates clean JSON error instead of throwing
+    r2.put = async () => {
+      throw new Error('R2 backend unavailable');
+    };
+    const failedUp = await handleApiRequest(
+      new Request('https://novel.example.com/api/media?projectId=proj_default', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'image/webp' },
+        body: tinyWebp
+      }),
+      env
+    );
+    assert.ok(failedUp.status >= 400 && failedUp.status < 600);
+    const errJson = await failedUp.json();
+    assert.match(errJson.error, /R2 backend unavailable/);
+  });
+
+  it('safely falls back to empty D1 workspace when legacy KV has corrupt JSON or tampered ciphertext', async () => {
+    const kv = createMockKv();
+    const db = createMockD1Database();
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'secret-kv-corrupt-fallback-test',
+      WORKSHOP_KV: kv,
+      WORKSHOP_DB: db
+    };
+    const cookie = await loginCookie(env);
+
+    await kv.put('workshop:workspace:v1', '{not-valid-json');
+    const resCorruptJson = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(resCorruptJson.status, 200);
+    const json1 = await resCorruptJson.json();
+    assert.equal(json1.storage, 'cloudflare-d1');
+    assert.equal(json1.exists, false);
+
+    await kv.put(
+      'workshop:workspace:v1',
+      JSON.stringify({ __enc: 'aes-256-gcm-v1', algo: 'aes-256-gcm', iv: 'AAAA', ct: 'BBBB' })
+    );
+    const resTampered = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(resTampered.status, 200);
+    const json2 = await resTampered.json();
+    assert.equal(json2.storage, 'cloudflare-d1');
+    assert.equal(json2.exists, false);
   });
 });

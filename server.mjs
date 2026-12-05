@@ -300,6 +300,28 @@ function createLocalMediaStore(dirPath) {
         // media dir may not exist yet
       }
       return removed;
+    },
+    async getStats() {
+      let count = 0;
+      let totalBytes = 0;
+      try {
+        const entries = await fs.readdir(dirPath);
+        for (const name of entries) {
+          if (!name.endsWith('.bin')) continue;
+          try {
+            const st = await fs.stat(path.join(dirPath, name));
+            if (st.isFile()) {
+              count += 1;
+              totalBytes += st.size;
+            }
+          } catch {
+            // ignore vanished file
+          }
+        }
+      } catch {
+        // media dir may not exist yet
+      }
+      return { count, totalBytes };
     }
   };
 }

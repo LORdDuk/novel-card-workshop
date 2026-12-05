@@ -4,6 +4,8 @@
 
 import { escapeHtml } from './dom.js';
 
+export const LARGE_MEDIA_WARN_BYTES = 2 * 1024 * 1024;
+
 export function mediaUrl(mediaId) {
   const id = String(mediaId || '').trim();
   if (!id) return '';
@@ -107,7 +109,10 @@ export async function uploadMediaFile({
   if (!res.ok || !data?.media?.id) {
     throw new Error(data?.error || '上传图片失败');
   }
-  return data.media;
+  return {
+    ...data.media,
+    largeWarning: blob.size > LARGE_MEDIA_WARN_BYTES
+  };
 }
 
 export async function deleteMediaFile(mediaId) {

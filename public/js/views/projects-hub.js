@@ -38,7 +38,7 @@ export function renderProjectsHubView(container, state, actions) {
               <span class="project-card-brand">
                 ${
                   proj.coverMediaId
-                    ? `<img class="project-cover-thumb" src="${escapeHtml(mediaUrl(proj.coverMediaId))}" alt="${escapeHtml(proj.title)} 封面" loading="lazy" />`
+                    ? `<img class="project-cover-thumb" src="${escapeHtml(mediaUrl(proj.coverMediaId))}" alt="${escapeHtml(proj.title)} 封面" loading="lazy" decoding="async" />`
                     : `<span class="project-seal${isActive ? ' is-active' : ''}" aria-hidden="true">${escapeHtml(sealChar)}</span>`
                 }
                 <span class="project-card-titles">

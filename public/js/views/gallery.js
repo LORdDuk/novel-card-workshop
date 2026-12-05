@@ -163,7 +163,7 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
       <div class="gallery-card-body">
         ${
           hasCover
-            ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" />`
+            ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" decoding="async" />`
             : ''
         }
         <div class="gallery-card-text">

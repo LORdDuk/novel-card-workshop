@@ -22,6 +22,36 @@ export const SETTINGS_TABS = [
   { id: 'update', label: '版本与更新' }
 ];
 
+let cachedMediaStats = null;
+
+export function invalidateMediaStatsCache() {
+  cachedMediaStats = null;
+}
+
+export function formatMediaBytes(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatMediaStatsLine(stats, mediaEnabled = false) {
+  if (!mediaEnabled) return '';
+  if (!stats) return '媒体存储：统计用量中…';
+  if (stats.enabled === false) return '';
+  if (stats.count === null || stats.totalBytes === null) {
+    return stats.storage === 'cloudflare-kv'
+      ? '媒体图库（KV 兜底模式）：绑定 D1 后可查看已用空间统计'
+      : '';
+  }
+  const used = formatMediaBytes(stats.totalBytes);
+  if (stats.quotaBytes) {
+    return `媒体图库（R2）：已用 ${used} / ${formatMediaBytes(stats.quotaBytes)} 免费额度（共 ${stats.count} 张）`;
+  }
+  return `本地媒体目录：已用 ${used}（共 ${stats.count} 张）`;
+}
+
 function formatClockTime(tsOrIso) {
   if (!tsOrIso) return '';
   try {
@@ -51,6 +81,8 @@ export function mountAutoSyncPanel({
   cloudRevision = 0,
   cloudUpdatedAt = null,
   cloudNextSyncAt = null,
+  mediaEnabled = false,
+  apiFetch = null,
   onChangeAutoSync,
   onSyncNow,
   showToast
@@ -58,6 +90,7 @@ export function mountAutoSyncPanel({
   let prefs = normalizeAutoSyncPrefs(autoSync, getDefaultAutoSyncPrefs(workspaceStorage));
   let customError = '';
   let syncingNow = false;
+  let mediaStatsRequested = false;
   const isLocalFile = Boolean(cloudWorkspace && workspaceStorage === 'local-file');
   const actionNoun = isLocalFile ? '保存' : '同步';
   const targetPlace = isLocalFile ? '本地文件' : '云端工作区';
@@ -108,12 +141,21 @@ export function mountAutoSyncPanel({
       `
     ).join('');
 
+    const mediaLine = formatMediaStatsLine(cachedMediaStats, mediaEnabled);
+
     bodyEl.innerHTML = `
       <div class="autosync-status-card">
         <div class="autosync-status-head">
           <div class="autosync-status-main">
             <div class="autosync-status-title">${escapeHtml(storageText)}</div>
             <div class="autosync-status-sub tabular-nums">${escapeHtml(statusSummary)}</div>
+            ${
+              mediaEnabled
+                ? `<div id="autosync-media-stats" class="autosync-status-sub tabular-nums" style="margin-top:4px;">${escapeHtml(
+                    mediaLine
+                  )}</div>`
+                : ''
+            }
           </div>
           ${
             cloudWorkspace && !demoMode
@@ -291,6 +333,23 @@ export function mountAutoSyncPanel({
   };
 
   render();
+
+  if (mediaEnabled && typeof apiFetch === 'function' && !mediaStatsRequested) {
+    mediaStatsRequested = true;
+    apiFetch('./api/media/stats', { method: 'GET' })
+      .then((res) => {
+        if (!res?.ok || !res?.data) return;
+        cachedMediaStats = res.data;
+        if (typeof isActive === 'function' && !isActive()) return;
+        const statsEl = document.getElementById('autosync-media-stats');
+        if (statsEl) {
+          statsEl.textContent = formatMediaStatsLine(cachedMediaStats, mediaEnabled);
+        }
+      })
+      .catch(() => {
+        // ignore background stats probe failures
+      });
+  }
 }
 
 export function openSettingsModal({

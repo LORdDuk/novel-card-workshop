@@ -276,4 +276,37 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(updateModalJs, /let cachedUpdateStatus = null;/);
     assert.match(updateModalJs, /class="btn btn-sm btn-primary" id="btn-update-done"/);
   });
+
+  it('ships async image decoding, media usage stats, pre-update draft guard, docker healthcheck, and CI workflow', () => {
+    for (const viewPath of [
+      'public/js/views/gallery.js',
+      'public/js/views/projects-hub.js',
+      'public/js/views/card-detail.js'
+    ]) {
+      const code = readText(viewPath);
+      assert.match(code, /decoding="async"/, `missing decoding="async" in ${viewPath}`);
+    }
+
+    const updateModalJs = readText('public/js/components/update-modal.js');
+    assert.match(updateModalJs, /onBeforeLocalUpdate/);
+    assert.match(updateModalJs, /guard && guard\.ok === false/);
+
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /onBeforeLocalUpdate:/);
+    assert.match(appJs, /flushCloudWorkspaceSave\(/);
+
+    const settingsJs = readText('public/js/components/settings-modal.js');
+    assert.match(settingsJs, /id="autosync-media-stats"/);
+    assert.match(settingsJs, /invalidateMediaStatsCache/);
+
+    const composeYml = readText('docker-compose.yml');
+    assert.match(composeYml, /healthcheck:/);
+    assert.match(composeYml, /\/api\/health/);
+
+    const ciYml = readText('.github/workflows/test.yml');
+    assert.match(ciYml, /npm test/);
+
+    const dependabotYml = readText('.github/dependabot.yml');
+    assert.match(dependabotYml, /github-actions/);
+  });
 });

@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.2.2 — D1 按书目差异写入、媒体空间统计、更新前防丢稿与开源 CI 完备（2026-12-05）
+- **D1 按书目差异写入（[workspace-store.mjs](./lib/workspace-store.mjs)）**：`writeD1Workspace()` 透传前序快照并按书目比对元信息、卡片/词典与独立皮肤指纹，仅重新加密并 `UPSERT` 真正修改过的书目与变更的 `workshop_meta` 键，大幅降低多书目高频保存时的 D1 写入配额消耗。
+- **媒体用量统计与大体积图片温和提醒（[media-store.mjs](./lib/media-store.mjs)、[server.mjs](./server.mjs)、[router.mjs](./lib/router.mjs)、[media.js](./public/js/utils/media.js)、[settings-modal.js](./public/js/components/settings-modal.js)）**：新增需鉴权的 `GET /api/media/stats` 接口并在「设置 → 自动同步」卡片展示 R2 免费额度（`10 GB`）或本地媒体目录已用体积与张数；客户端压缩后仍超过 `2 MB` 时给出友好提示而不阻断上传。
+- **更新重启前防丢稿与视觉性能优化（[update-modal.js](./public/js/components/update-modal.js)、[app.js](./public/js/app.js)、[gallery.js](./public/js/views/gallery.js)、[card-detail.js](./public/js/views/card-detail.js)、[projects-hub.js](./public/js/views/projects-hub.js)）**：点击本地/Docker「立即拉取更新并重启」前先自动落盘待保存草稿（若存在未解决冲突或落盘失败则拦截重启）；为全部图库与封面图片补全 `decoding="async"` 与懒加载配合。
+- **开源工程基础设施与异常单测补全**：为 [docker-compose.yml](./docker-compose.yml) 新增原生 Node `healthcheck`，新增 [`.github/workflows/test.yml`](./.github/workflows/test.yml)（Node 20/22 CI 与隐私检查）及 [`.github/dependabot.yml`](./.github/dependabot.yml)；补充 D1 差异写入计数、R2 异常容错、KV 损坏迁移降级与媒体统计集成单测，并在 [`README.md`](./README.md) 与 [`DEPLOY.md`](./DEPLOY.md) 明确国内/海外部署网络建议。
+
 ## v2.2.1 — 安全纵深加固与设置交互体验修复（2026-12-05）
 - **自托管与边缘全链路安全加固（[auth.mjs](./lib/auth.mjs)、[security.mjs](./lib/security.mjs)、[router.mjs](./lib/router.mjs)、[server.mjs](./server.mjs)、[notion-api.mjs](./lib/notion-api.mjs)、[workspace-store.mjs](./lib/workspace-store.mjs)、[local-updater.mjs](./lib/local-updater.mjs)）**：
   - **可信回环与防 IP 伪造限流**：`server.mjs` 基于真实 TCP `remoteAddress` 校验 `isLoopbackClient`，阻断通过伪造 `Host: localhost` 绕过公网 `HOST=0.0.0.0` Fail-Closed 与 HTTPS 重定向；默认直接按 socket IP 计入登录防爆破限流，仅在显式配置 `TRUST_PROXY=1` 时信任反代转发头，并将静态资源 HSTS 与严格 `PUBLIC_DIR + path.sep` 路径边界同步补齐。
