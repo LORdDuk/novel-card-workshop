@@ -1,5 +1,6 @@
 import { stripBookTitleMarks } from '../core/projects.js';
 import { REFERENCE_TABOO_PRESET } from '../core/schema.js';
+import { formatSyncInterval } from '../core/sync-prefs.js';
 import { escapeHtml } from '../utils/dom.js';
 import { mediaUrl } from '../utils/media.js';
 
@@ -8,6 +9,11 @@ let lastFocusedBeforeModal = null;
 
 export function closeModal() {
   const backdrop = document.getElementById('modal-backdrop');
+  const subbar = document.getElementById('modal-subbar');
+  if (subbar) {
+    subbar.innerHTML = '';
+    subbar.classList.add('hidden');
+  }
   backdrop.classList.add('hidden');
   if (activeKeyHandler) {
     document.removeEventListener('keydown', activeKeyHandler);
@@ -23,10 +29,15 @@ export function setupModalShell(titleText) {
   lastFocusedBeforeModal = document.activeElement;
   const backdrop = document.getElementById('modal-backdrop');
   const titleEl = document.getElementById('modal-title');
+  const subbarEl = document.getElementById('modal-subbar');
   const bodyEl = document.getElementById('modal-body');
   const footEl = document.getElementById('modal-foot');
 
   titleEl.textContent = titleText;
+  if (subbarEl) {
+    subbarEl.innerHTML = '';
+    subbarEl.classList.add('hidden');
+  }
   backdrop.classList.remove('hidden');
   document.getElementById('modal-close').onclick = closeModal;
   backdrop.onclick = (e) => {
@@ -39,7 +50,7 @@ export function setupModalShell(titleText) {
   };
   document.addEventListener('keydown', activeKeyHandler);
 
-  return { bodyEl, footEl, closeModal };
+  return { subbarEl, bodyEl, footEl, closeModal };
 }
 
 function formatSyncTime(iso) {
@@ -61,7 +72,9 @@ export function openSyncModal({
   cloudSyncStatus = 'idle',
   cloudRevision = 0,
   cloudUpdatedAt = null,
+  cloudNextSyncAt = null,
   cloudSyncError = '',
+  autoSync = null,
   onSaveCloudNow = null,
   onPullCloud = null,
   onForcePushCloud = null,
@@ -70,22 +83,39 @@ export function openSyncModal({
   onDownloadPatch,
   onExportProject = null,
   onOpenNotionConfig = null,
+  onOpenAutoSyncSettings = null,
   onCopySummary,
   onDiscardDraft
 }) {
   const { bodyEl, footEl } = setupModalShell('变更 Diff 与同步审阅');
   const { created, updated, deleted, totalChanges } = patch.operations;
 
-  const isKvCloud = workspaceStorage === 'cloudflare-kv';
-  const storageLabel = isKvCloud ? 'Cloudflare KV 云端工作区' : '本地文件持久化工作区';
+  const storageLabel =
+    workspaceStorage === 'cloudflare-d1'
+      ? 'Cloudflare D1 云端工作区'
+      : workspaceStorage === 'cloudflare-kv'
+        ? 'Cloudflare KV 云端工作区'
+        : '本地文件持久化工作区';
   const syncStatusMap = {
     syncing: { label: '同步中…', tone: 'syncing' },
+    pending: {
+      label: autoSync?.enabled === false ? '有未同步改动（手动）' : '待自动同步',
+      tone: 'pending'
+    },
     synced: { label: '已同步', tone: 'synced' },
     conflict: { label: '发现云端版本冲突', tone: 'conflict' },
     error: { label: '同步待重试', tone: 'error' },
     idle: { label: '就绪', tone: 'muted' }
   };
   const statusInfo = syncStatusMap[cloudSyncStatus] || syncStatusMap.idle;
+  const autoSyncDesc =
+    autoSync && autoSync.enabled === false
+      ? '自动同步：已关闭（手动同步）'
+      : `自动同步：已开启（每 ${formatSyncInterval(autoSync?.intervalSeconds || 30)}）`;
+  const nextSyncText =
+    cloudSyncStatus === 'pending' && autoSync?.enabled !== false && cloudNextSyncAt
+      ? ` · 下次预计 ${formatSyncTime(cloudNextSyncAt)}`
+      : '';
 
   const cloudCardHtml =
     cloudWorkspace && !demoMode
@@ -100,6 +130,9 @@ export function openSyncModal({
               ${cloudRevision > 0 ? `修订 #${cloudRevision}` : '尚未上传初始版本'}
               ${cloudUpdatedAt ? ` · ${escapeHtml(formatSyncTime(cloudUpdatedAt))}` : ''}
             </div>
+          </div>
+          <div class="cloud-sync-meta tabular-nums">
+            ${escapeHtml(autoSyncDesc)}${escapeHtml(nextSyncText)}
           </div>
           ${
             cloudSyncStatus === 'conflict'
@@ -119,6 +152,11 @@ export function openSyncModal({
                   <button type="button" class="btn btn-sm btn-primary" id="btn-cloud-push">立即同步到云端</button>
                   <button type="button" class="btn btn-sm" id="btn-cloud-pull">从云端拉取最新</button>
                 `
+            }
+            ${
+              typeof onOpenAutoSyncSettings === 'function'
+                ? '<button type="button" class="btn btn-sm btn-ghost" id="btn-open-autosync-from-sync">自动同步设置…</button>'
+                : ''
             }
           </div>
         </section>
@@ -239,6 +277,10 @@ export function openSyncModal({
     closeModal();
     onOpenNotionConfig?.();
   });
+  document.getElementById('btn-open-autosync-from-sync')?.addEventListener('click', () => {
+    closeModal();
+    onOpenAutoSyncSettings?.();
+  });
   document.getElementById('btn-export-local-book')?.addEventListener('click', () => onExportProject?.());
   document.getElementById('btn-download-patch')?.addEventListener('click', () => onDownloadPatch(patch));
   document.getElementById('btn-copy-summary')?.addEventListener('click', () => onCopySummary(patch));
@@ -290,8 +332,15 @@ export function openSyncModal({
   });
 }
 
-export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary }) {
-  const { bodyEl, footEl } = setupModalShell('词典与规则');
+export function mountDictionaryPanel({
+  bodyEl,
+  footEl,
+  closeModal: closeFn = closeModal,
+  projectTitle,
+  dictionary,
+  onSaveDictionary,
+  isActive = () => true
+}) {
   const toLines = (arr) => (Array.isArray(arr) ? arr.join('\n') : '');
 
   bodyEl.innerHTML = `
@@ -361,8 +410,9 @@ export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary
       )
     );
 
-  document.getElementById('btn-cancel-dict').onclick = closeModal;
+  document.getElementById('btn-cancel-dict').onclick = closeFn;
   document.getElementById('btn-save-dict').onclick = () => {
+    if (typeof isActive === 'function' && !isActive()) return;
     const nextTitle = (document.getElementById('dict-project-title')?.value || '').trim();
     onSaveDictionary(
       {
@@ -373,8 +423,13 @@ export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary
       },
       nextTitle
     );
-    closeModal();
+    closeFn();
   };
+}
+
+export function openDictionaryModal(options) {
+  const { bodyEl, footEl, closeModal: closeFn } = setupModalShell('词典与规则');
+  mountDictionaryPanel({ ...options, bodyEl, footEl, closeModal: closeFn });
 }
 
 export function openProjectModal({ mode = 'create', project = null, mediaEnabled = false, demoMode = false, onUploadCover, onSubmit }) {

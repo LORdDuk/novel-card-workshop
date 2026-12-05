@@ -45,7 +45,7 @@ node server.mjs
   - **`WORKSHOP_KV`** 继续持久保存 `workshop:runtime-config:v1`（PBKDF2 口令哈希与 AES-256-GCM 加密的 Notion 凭据）与防爆破计数器。
   - 若浏览器本地已有未同步草稿，首次登录也会自动无损合并/上传到云端。
 - **页面内随时更改口令**：
-  - 登录后点击侧栏左下角「**账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。
+  - 登录后点击侧栏左下角「**设置 → 账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。
   - Cloudflare 端需为 Worker / Pages 绑定名为 **`WORKSHOP_KV`** 的 KV Namespace；新口令经 `PBKDF2-SHA256` 单向哈希写入 KV，旧口令与旧设备 Cookie 会立即失效，当前浏览器会话自动无感续签。
   - 本地运行 `node server.mjs` 时，运行时配置保存在已 gitignore 的 `data/.workshop-config.local.json` 中，工作区数据保存在 `data/.workshop-workspace.local.json` 中。
 
@@ -57,7 +57,7 @@ node server.mjs
 
 1. 打开 [Notion Integrations](https://www.notion.so/profile/integrations) 创建一个 **Internal Integration**，获取 `NOTION_TOKEN`（勾选读取、更新、插入内容权限）。
 2. 在你的 Notion 中打开「卡片工坊」总台页 → 右上角 `···` → **Connections** → 关联刚才创建的 Integration（底下的 7 个数据库会自动继承权限）。
-3. 登录后打开工坊左下角「**账户与集成 → 连接 Notion**」：
+3. 登录后打开工坊左下角「**设置 → 账户与集成 → 连接 Notion**」：
    - 填入 Integration Token，并将 7 个数据库对应的页面链接（或 32 位 UUID）粘贴到对应输入框；
    - 点击 **「测试连接」** 实时查看工作区名与 7 个数据库的访问校验结果（`✓` / `✗`）；
    - 点击 **「保存并启用 Notion」** 后，Token 经 `AES-256-GCM` 加密保存至 `WORKSHOP_KV`（或本地服务端），立即生效并拉取云端数据。

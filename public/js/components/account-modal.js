@@ -56,7 +56,11 @@ function formatIsoTime(iso) {
   }
 }
 
-export function openAccountModal({
+export function mountAccountPanel({
+  bodyEl,
+  footEl,
+  closeModal: closeFn = closeModal,
+  isActive = () => true,
   initialTab = 'notion',
   authRequired = false,
   canPersist = false,
@@ -67,7 +71,6 @@ export function openAccountModal({
   onPasswordUpdated,
   showToast
 }) {
-  const { bodyEl, footEl } = setupModalShell('账户与集成');
 
   const state = {
     tab: initialTab === 'password' ? 'password' : 'notion',
@@ -109,7 +112,7 @@ export function openAccountModal({
         ? '页面已保存 · 直连启用中'
         : '环境变量 · 直连启用中'
       : state.canPersist
-        ? '未连接 · 当前使用云端 KV 存储'
+        ? '未连接 · 当前使用云端持久化存储'
         : '未连接 · 当前使用本地快照';
 
     const persistWarningHtml = !state.canPersist
@@ -351,6 +354,7 @@ export function openAccountModal({
   };
 
   const renderModal = () => {
+    if (typeof isActive === 'function' && !isActive()) return;
     const prevScroll = bodyEl.scrollTop;
 
     const tabsHtml = `
@@ -566,7 +570,7 @@ export function openAccountModal({
       });
     });
 
-    document.getElementById('acct-btn-close')?.addEventListener('click', closeModal);
+    document.getElementById('acct-btn-close')?.addEventListener('click', closeFn);
 
     if (state.tab === 'notion') {
       document.getElementById('acct-notion-token')?.addEventListener('input', (e) => {
@@ -639,6 +643,7 @@ export function openAccountModal({
   renderModal();
 
   apiFetch('./api/integrations/notion', { method: 'GET' }).then((res) => {
+    if (typeof isActive === 'function' && !isActive()) return;
     state.loadingNotion = false;
     if (res.ok && res.data) {
       state.canPersist = Boolean(res.data.canPersist);
@@ -654,4 +659,9 @@ export function openAccountModal({
     }
     renderModal();
   });
+}
+
+export function openAccountModal(options) {
+  const { bodyEl, footEl, closeModal: closeFn } = setupModalShell('账户与集成');
+  mountAccountPanel({ ...options, bodyEl, footEl, closeModal: closeFn });
 }

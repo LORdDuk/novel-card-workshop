@@ -10,7 +10,10 @@ import {
 import { escapeHtml } from '../utils/dom.js';
 import { closeModal, setupModalShell } from './sync-modal.js';
 
-export function openAppearanceModal({
+export function mountAppearancePanel({
+  bodyEl,
+  footEl,
+  closeModal: closeFn = closeModal,
   demoMode = false,
   projectId = null,
   projectTitle = '',
@@ -21,7 +24,6 @@ export function openAppearanceModal({
   onClearProjectOverride,
   onResetGlobal
 }) {
-  const { bodyEl, footEl } = setupModalShell('外观与字体');
 
   let currentGlobal = normalizeAppearance(globalAppearance);
   let currentOverride = projectOverride ? normalizeAppearance(projectOverride) : null;
@@ -269,8 +271,13 @@ export function openAppearanceModal({
       renderModalContent();
     });
 
-    document.getElementById('apr-done-btn')?.addEventListener('click', closeModal);
+    document.getElementById('apr-done-btn')?.addEventListener('click', closeFn);
   };
 
   renderModalContent();
+}
+
+export function openAppearanceModal(options) {
+  const { bodyEl, footEl, closeModal: closeFn } = setupModalShell('外观与字体');
+  mountAppearancePanel({ ...options, bodyEl, footEl, closeModal: closeFn });
 }

@@ -178,4 +178,20 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(galleryJs, /<h2 class="gallery-card-title" title="/);
     assert.match(hubJs, /<strong class="project-card-title" title="/);
   });
+
+  it('consolidates footer settings into one modal entry and adds 4-tab settings + auto-sync UI', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="btn-settings"[\s\S]*id="settings-summary-label"[\s\S]*<\/button>\s*<button[^>]*id="btn-sync"/);
+    assert.doesNotMatch(html, /id="btn-appearance"/);
+    assert.doesNotMatch(html, /id="btn-account"/);
+    assert.match(html, /id="modal-subbar"/);
+
+    const settingsJs = readText('public/js/components/settings-modal.js');
+    assert.match(settingsJs, /id:\s*'dictionary'/);
+    assert.match(settingsJs, /id:\s*'appearance'/);
+    assert.match(settingsJs, /id:\s*'account'/);
+    assert.match(settingsJs, /id:\s*'autosync'/);
+    assert.match(settingsJs, /autosync-enabled-toggle/);
+    assert.match(settingsJs, /autosync-custom-form/);
+  });
 });
