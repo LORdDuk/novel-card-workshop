@@ -1,12 +1,15 @@
 /**
- * 云端自动同步偏好与自定义间隔解析工具（纯函数，零外部依赖）
+ * 云端与本地自动同步/保存偏好及间隔解析工具（纯函数，零外部依赖）
  */
 
 export const AUTO_SYNC_PREFS_KEY = 'ha_workshop_auto_sync_v1';
+export const IMMEDIATE_SYNC_SECONDS = 0;
+export const IMMEDIATE_DEBOUNCE_MS = 1200;
 export const MIN_AUTO_SYNC_SECONDS = 5;
 export const MAX_AUTO_SYNC_SECONDS = 86400;
 
 export const AUTO_SYNC_PRESETS = [
+  { id: 'immediate', label: '修改后立即保存', shortLabel: '实时', seconds: IMMEDIATE_SYNC_SECONDS },
   { id: '30s', label: '30s', seconds: 30 },
   { id: '1min', label: '1min', seconds: 60 },
   { id: '5min', label: '5min', seconds: 300 },
@@ -20,6 +23,13 @@ export const DEFAULT_AUTO_SYNC_PREFS = {
   intervalSeconds: 30
 };
 
+export function getDefaultAutoSyncPrefs(workspaceStorage = 'none') {
+  if (workspaceStorage === 'local-file') {
+    return { enabled: true, intervalSeconds: IMMEDIATE_SYNC_SECONDS };
+  }
+  return { ...DEFAULT_AUTO_SYNC_PREFS };
+}
+
 function resolveStorage(storage) {
   if (storage !== undefined) return storage;
   try {
@@ -29,12 +39,15 @@ function resolveStorage(storage) {
   }
 }
 
-export function normalizeAutoSyncPrefs(raw = {}) {
+export function normalizeAutoSyncPrefs(raw = {}, fallback = DEFAULT_AUTO_SYNC_PREFS) {
+  const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_AUTO_SYNC_PREFS;
   const obj = raw && typeof raw === 'object' ? raw : {};
-  const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : DEFAULT_AUTO_SYNC_PREFS.enabled;
+  const enabled = typeof obj.enabled === 'boolean' ? obj.enabled : Boolean(base.enabled);
   const parsed = Number(obj.intervalSeconds);
-  let intervalSeconds = DEFAULT_AUTO_SYNC_PREFS.intervalSeconds;
-  if (Number.isFinite(parsed) && parsed > 0) {
+  let intervalSeconds = base.intervalSeconds;
+  if (parsed === IMMEDIATE_SYNC_SECONDS) {
+    intervalSeconds = IMMEDIATE_SYNC_SECONDS;
+  } else if (Number.isFinite(parsed) && parsed > 0) {
     const rounded = Math.round(parsed);
     intervalSeconds = Math.min(MAX_AUTO_SYNC_SECONDS, Math.max(MIN_AUTO_SYNC_SECONDS, rounded));
   }
@@ -62,6 +75,10 @@ export function parseCustomSyncInterval(rawValue, unit = 's') {
 }
 
 export function splitIntervalToUnit(seconds) {
+  const raw = Number(seconds);
+  if (raw === IMMEDIATE_SYNC_SECONDS) {
+    return { value: 30, unit: 's' };
+  }
   const safe = normalizeAutoSyncPrefs({ intervalSeconds: seconds }).intervalSeconds;
   if (safe >= 3600 && safe % 3600 === 0) {
     return { value: safe / 3600, unit: 'h' };
@@ -73,6 +90,9 @@ export function splitIntervalToUnit(seconds) {
 }
 
 export function formatSyncInterval(seconds) {
+  if (Number(seconds) === IMMEDIATE_SYNC_SECONDS) {
+    return '修改后立即';
+  }
   const safe = normalizeAutoSyncPrefs({ intervalSeconds: seconds }).intervalSeconds;
   const h = Math.floor(safe / 3600);
   const remAfterH = safe % 3600;
@@ -86,6 +106,9 @@ export function formatSyncInterval(seconds) {
 }
 
 export function formatSyncIntervalShort(seconds) {
+  if (Number(seconds) === IMMEDIATE_SYNC_SECONDS) {
+    return '实时';
+  }
   const safe = normalizeAutoSyncPrefs({ intervalSeconds: seconds }).intervalSeconds;
   if (safe % 3600 === 0) return `${safe / 3600}h`;
   if (safe % 60 === 0) return `${safe / 60}min`;
@@ -97,15 +120,16 @@ export function formatSyncIntervalShort(seconds) {
   return `${safe}s`;
 }
 
-export function loadAutoSyncPrefs(storage) {
+export function loadAutoSyncPrefs(storage, workspaceStorage = 'none') {
+  const fallback = getDefaultAutoSyncPrefs(workspaceStorage);
   const store = resolveStorage(storage);
-  if (!store) return { ...DEFAULT_AUTO_SYNC_PREFS };
+  if (!store) return { ...fallback };
   try {
     const raw = store.getItem(AUTO_SYNC_PREFS_KEY);
-    if (!raw) return { ...DEFAULT_AUTO_SYNC_PREFS };
-    return normalizeAutoSyncPrefs(JSON.parse(raw));
+    if (!raw) return { ...fallback };
+    return normalizeAutoSyncPrefs(JSON.parse(raw), fallback);
   } catch {
-    return { ...DEFAULT_AUTO_SYNC_PREFS };
+    return { ...fallback };
   }
 }
 

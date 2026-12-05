@@ -90,6 +90,8 @@ export function openSyncModal({
   const { bodyEl, footEl } = setupModalShell('变更 Diff 与同步审阅');
   const { created, updated, deleted, totalChanges } = patch.operations;
 
+  const isLocalFile = workspaceStorage === 'local-file';
+  const isImmediate = Number(autoSync?.intervalSeconds) === 0;
   const storageLabel =
     workspaceStorage === 'cloudflare-d1'
       ? 'Cloudflare D1 云端工作区'
@@ -97,12 +99,12 @@ export function openSyncModal({
         ? 'Cloudflare KV 云端工作区'
         : '本地文件持久化工作区';
   const syncStatusMap = {
-    syncing: { label: '同步中…', tone: 'syncing' },
+    syncing: { label: isLocalFile ? '保存中…' : '同步中…', tone: 'syncing' },
     pending: {
-      label: autoSync?.enabled === false ? '有未同步改动（手动）' : '待自动同步',
+      label: autoSync?.enabled === false ? (isLocalFile ? '有未保存改动（手动）' : '有未同步改动（手动）') : isLocalFile ? '待自动保存' : '待自动同步',
       tone: 'pending'
     },
-    synced: { label: '已同步', tone: 'synced' },
+    synced: { label: isLocalFile ? '已保存' : '已同步', tone: 'synced' },
     conflict: { label: '发现云端版本冲突', tone: 'conflict' },
     error: { label: '同步待重试', tone: 'error' },
     idle: { label: '就绪', tone: 'muted' }
@@ -110,10 +112,18 @@ export function openSyncModal({
   const statusInfo = syncStatusMap[cloudSyncStatus] || syncStatusMap.idle;
   const autoSyncDesc =
     autoSync && autoSync.enabled === false
-      ? '自动同步：已关闭（手动同步）'
-      : `自动同步：已开启（每 ${formatSyncInterval(autoSync?.intervalSeconds || 30)}）`;
+      ? isLocalFile
+        ? '自动保存：已关闭（手动保存）'
+        : '自动同步：已关闭（手动同步）'
+      : isImmediate
+        ? isLocalFile
+          ? '自动保存：修改后立即写入本地文件'
+          : '自动同步：已开启（修改后立即同步）'
+        : isLocalFile
+          ? `自动保存：每 ${formatSyncInterval(autoSync?.intervalSeconds || 30)}`
+          : `自动同步：已开启（每 ${formatSyncInterval(autoSync?.intervalSeconds || 30)}）`;
   const nextSyncText =
-    cloudSyncStatus === 'pending' && autoSync?.enabled !== false && cloudNextSyncAt
+    cloudSyncStatus === 'pending' && autoSync?.enabled !== false && !isImmediate && cloudNextSyncAt
       ? ` · 下次预计 ${formatSyncTime(cloudNextSyncAt)}`
       : '';
 

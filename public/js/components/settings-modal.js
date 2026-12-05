@@ -1,7 +1,9 @@
 import {
   AUTO_SYNC_PRESETS,
   DEFAULT_AUTO_SYNC_PREFS,
+  IMMEDIATE_SYNC_SECONDS,
   formatSyncInterval,
+  getDefaultAutoSyncPrefs,
   normalizeAutoSyncPrefs,
   parseCustomSyncInterval,
   splitIntervalToUnit
@@ -51,12 +53,16 @@ export function mountAutoSyncPanel({
   onSyncNow,
   showToast
 }) {
-  let prefs = normalizeAutoSyncPrefs(autoSync);
+  let prefs = normalizeAutoSyncPrefs(autoSync, getDefaultAutoSyncPrefs(workspaceStorage));
   let customError = '';
   let syncingNow = false;
+  const isLocalFile = Boolean(cloudWorkspace && workspaceStorage === 'local-file');
+  const actionNoun = isLocalFile ? '保存' : '同步';
+  const targetPlace = isLocalFile ? '本地文件' : '云端工作区';
+  const defaultPrefs = getDefaultAutoSyncPrefs(workspaceStorage);
 
   const updateAndPersist = (next, toastMsg = '') => {
-    prefs = normalizeAutoSyncPrefs(next);
+    prefs = normalizeAutoSyncPrefs(next, defaultPrefs);
     customError = '';
     onChangeAutoSync?.(prefs);
     if (toastMsg) showToast?.(toastMsg);
@@ -67,28 +73,33 @@ export function mountAutoSyncPanel({
     if (typeof isActive === 'function' && !isActive()) return;
     const prevScroll = bodyEl.scrollTop;
     const split = splitIntervalToUnit(prefs.intervalSeconds);
+    const isImmediate = prefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS;
     const matchesPreset = AUTO_SYNC_PRESETS.some((p) => p.seconds === prefs.intervalSeconds);
     const storageText = getStorageLabel(workspaceStorage, cloudWorkspace);
 
     const statusSummary = !cloudWorkspace
-      ? '当前处于本地缓存模式，设置仍会保存；接入 Cloudflare D1 / KV 或运行本地 server.mjs 后按此间隔自动同步。'
+      ? '当前处于浏览器本地缓存模式，设置仍会保存；接入 Cloudflare D1 / KV 或运行本地 server.mjs 后按此策略同步。'
       : demoMode
         ? '当前为演示沙盒预览，已保存的自动同步偏好会在退出沙盒切回真实书目后立即生效。'
         : cloudSyncStatus === 'conflict'
           ? '存在云端版本冲突，请先打开「同步」解决冲突后再自动同步。'
-          : cloudSyncStatus === 'pending' && prefs.enabled && cloudNextSyncAt
-            ? `有未同步改动 · 预计于 ${formatClockTime(cloudNextSyncAt)} 自动同步`
-            : cloudSyncStatus === 'pending' && !prefs.enabled
-              ? '当前有未同步改动（需前往左下角「同步」手动推送）'
-              : cloudRevision > 0
-                ? `最近已同步至修订 #${cloudRevision}${cloudUpdatedAt ? ` · ${formatClockTime(cloudUpdatedAt)}` : ''}`
-                : '工作区已就绪，编辑卡片或切换书目后自动按策略同步。';
+          : cloudSyncStatus === 'pending' && prefs.enabled && isImmediate
+            ? `有未${actionNoun}改动 · 即将自动写入${targetPlace}`
+            : cloudSyncStatus === 'pending' && prefs.enabled && cloudNextSyncAt
+              ? `有未${actionNoun}改动 · 预计于 ${formatClockTime(cloudNextSyncAt)} 自动${actionNoun}`
+              : cloudSyncStatus === 'pending' && !prefs.enabled
+                ? `当前有未${actionNoun}改动（需前往左下角「同步」手动触发）`
+                : cloudRevision > 0
+                  ? `最近已${actionNoun}至修订 #${cloudRevision}${cloudUpdatedAt ? ` · ${formatClockTime(cloudUpdatedAt)}` : ''}`
+                  : isLocalFile
+                    ? '本地服务已就绪，编辑卡片或改动设置后将自动保存至硬盘文件。'
+                    : '工作区已就绪，编辑卡片或切换书目后自动按策略同步。';
 
     const presetButtonsHtml = AUTO_SYNC_PRESETS.map(
       (p) => `
         <button
           type="button"
-          class="sync-preset-btn"
+          class="sync-preset-btn${p.seconds === IMMEDIATE_SYNC_SECONDS ? ' is-immediate' : ''}"
           data-sync-preset="${p.seconds}"
           aria-pressed="${prefs.intervalSeconds === p.seconds ? 'true' : 'false'}"
         >${escapeHtml(p.label)}</button>
@@ -105,7 +116,7 @@ export function mountAutoSyncPanel({
           ${
             cloudWorkspace && !demoMode
               ? `<button type="button" class="btn btn-sm" id="btn-autosync-now" ${syncingNow ? 'disabled' : ''}>${
-                  syncingNow ? '同步中…' : '立即同步一次'
+                  syncingNow ? `${actionNoun}中…` : `立即${actionNoun}一次`
                 }</button>`
               : ''
           }
@@ -114,14 +125,16 @@ export function mountAutoSyncPanel({
 
       <div class="autosync-switch-row">
         <div class="autosync-switch-text">
-          <label class="autosync-switch-label" for="autosync-enabled-toggle">开启云端自动同步</label>
+          <label class="autosync-switch-label" for="autosync-enabled-toggle">${isLocalFile ? '开启本地自动保存' : '开启云端自动同步'}</label>
           <div class="autosync-switch-desc">
             ${
               prefs.enabled
-                ? `已开启：有改动时将在 <strong>${escapeHtml(formatSyncInterval(prefs.intervalSeconds))}</strong> 后自动汇总上传云端${
-                    matchesPreset ? '' : '（自定义间隔）'
-                  }。`
-                : '已关闭：卡片编辑仍会即时保存到本机浏览器缓存，需在需要时点左下角「同步」手动上传。'
+                ? isImmediate
+                  ? `已开启：每次保存卡片或改动设置后将<strong>立即写入</strong>${targetPlace}。`
+                  : `已开启：有改动时将在 <strong>${escapeHtml(formatSyncInterval(prefs.intervalSeconds))}</strong> 后自动汇总上传${targetPlace}${
+                      matchesPreset ? '' : '（自定义间隔）'
+                    }。`
+                : `已关闭：卡片编辑仍会即时保存到本机浏览器缓存，需在需要时点左下角「同步」手动写入${targetPlace}。`
             }
           </div>
         </div>
@@ -133,9 +146,15 @@ export function mountAutoSyncPanel({
 
       <section class="autosync-section${prefs.enabled ? '' : ' is-dimmed'}">
         <div class="field-head">
-          <span>常用自动同步频率预设</span>
+          <span>常用${actionNoun}频率预设</span>
           <span class="pill-tag tabular-nums">${escapeHtml(
-            prefs.enabled ? `当前：每 ${formatSyncInterval(prefs.intervalSeconds)}` : `已暂定：${formatSyncInterval(prefs.intervalSeconds)}`
+            isImmediate
+              ? prefs.enabled
+                ? '当前：修改后立即保存'
+                : '已暂定：修改后立即保存'
+              : prefs.enabled
+                ? `当前：每 ${formatSyncInterval(prefs.intervalSeconds)}`
+                : `已暂定：${formatSyncInterval(prefs.intervalSeconds)}`
           )}</span>
         </div>
         <div class="sync-preset-grid" role="group" aria-label="自动同步时间预设">
@@ -149,7 +168,7 @@ export function mountAutoSyncPanel({
       </section>
 
       <section class="autosync-section${prefs.enabled ? '' : ' is-dimmed'}">
-        <label class="field-head" for="autosync-custom-value">手动调整自动同步时间（5 秒 – 24 小时）</label>
+        <label class="field-head" for="autosync-custom-value">手动调整自动${actionNoun}时间（5 秒 – 24 小时）</label>
         <form id="autosync-custom-form" class="autosync-custom-row" novalidate>
           <input
             id="autosync-custom-value"
@@ -170,13 +189,17 @@ export function mountAutoSyncPanel({
         <div id="autosync-custom-error" class="inline-alert${customError ? '' : ' hidden'}" aria-live="polite">${escapeHtml(
           customError
         )}</div>
-        <div class="field-hint">提示：每次编辑都会优先即时写入浏览器本地防丢，不会因为拉长云端同步间隔而丢失刚写的内容。</div>
+        <div class="field-hint">提示：每次编辑都会优先即时写入浏览器本地防丢，不会因为拉长同步间隔而丢失刚写的内容。</div>
       </section>
     `;
 
     footEl.innerHTML = `
       <div>
-        <button type="button" class="btn btn-sm" id="btn-autosync-reset">恢复默认（开启 · 30 秒）</button>
+        <button type="button" class="btn btn-sm" id="btn-autosync-reset">${
+          defaultPrefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS
+            ? '恢复默认（开启 · 修改后立即保存）'
+            : '恢复默认（开启 · 30 秒）'
+        }</button>
       </div>
       <div>
         <button type="button" class="btn btn-sm btn-primary" id="btn-autosync-done">完成</button>
@@ -190,9 +213,14 @@ export function mountAutoSyncPanel({
   const bindEvents = () => {
     document.getElementById('autosync-enabled-toggle')?.addEventListener('change', (e) => {
       const enabled = Boolean(e.target.checked);
+      const isImm = prefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS;
       updateAndPersist(
         { ...prefs, enabled },
-        enabled ? `已开启自动同步（每 ${formatSyncInterval(prefs.intervalSeconds)}）` : '已关闭自动同步，请按需点左下角「同步」手动上传'
+        enabled
+          ? isImm
+            ? `已开启${actionNoun}（修改后立即写入）`
+            : `已开启自动${actionNoun}（每 ${formatSyncInterval(prefs.intervalSeconds)}）`
+          : `已关闭自动${actionNoun}，请按需点左下角「同步」手动上传`
       );
     });
 
@@ -200,11 +228,16 @@ export function mountAutoSyncPanel({
       btn.addEventListener('click', () => {
         const seconds = Number(btn.dataset.syncPreset);
         if (!Number.isFinite(seconds)) return;
+        const isImm = seconds === IMMEDIATE_SYNC_SECONDS;
         updateAndPersist(
           { ...prefs, intervalSeconds: seconds },
-          prefs.enabled
-            ? `自动同步间隔已设为每 ${formatSyncInterval(seconds)}`
-            : `已预设为每 ${formatSyncInterval(seconds)}（开启后生效）`
+          isImm
+            ? prefs.enabled
+              ? `已设为修改后立即${actionNoun}`
+              : `已预设为修改后立即${actionNoun}（开启后生效）`
+            : prefs.enabled
+              ? `自动${actionNoun}间隔已设为每 ${formatSyncInterval(seconds)}`
+              : `已预设为每 ${formatSyncInterval(seconds)}（开启后生效）`
         );
       });
     });
@@ -226,7 +259,7 @@ export function mountAutoSyncPanel({
       updateAndPersist(
         { ...prefs, intervalSeconds: res.seconds },
         prefs.enabled
-          ? `自动同步间隔已设为每 ${formatSyncInterval(res.seconds)}`
+          ? `自动${actionNoun}间隔已设为每 ${formatSyncInterval(res.seconds)}`
           : `已自定义为每 ${formatSyncInterval(res.seconds)}（开启后生效）`
       );
     });
@@ -244,7 +277,12 @@ export function mountAutoSyncPanel({
     });
 
     document.getElementById('btn-autosync-reset')?.addEventListener('click', () => {
-      updateAndPersist({ ...DEFAULT_AUTO_SYNC_PREFS }, '已恢复默认自动同步策略（开启 · 每 30 秒）');
+      updateAndPersist(
+        { ...defaultPrefs },
+        defaultPrefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS
+          ? '已恢复默认策略（开启 · 修改后立即保存）'
+          : '已恢复默认自动同步策略（开启 · 每 30 秒）'
+      );
     });
 
     document.getElementById('btn-autosync-done')?.addEventListener('click', closeFn);

@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.1.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.1.1"><img src="https://img.shields.io/badge/Release-v2.1.1-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.1.1" /></a>
 </p>
 
 <p>
@@ -110,7 +110,7 @@
 - **Cloudflare D1 多书云端存储与 KV 无损自动迁移（v2.0.0）**：绑定 `WORKSHOP_DB`（D1）与 `WORKSHOP_KV` 后，各书目按行拆分保存至 D1（`workshop_projects`），每条书目拥有独立 2 MB 容量上限，彻底突破单 KV 值限制；历史 `WORKSHOP_KV` 加密数据在首次读写时自动无损迁移至 D1 并保留原 KV 备份，多设备并发仍保留修订号乐观锁冲突拦截。
 - **私有 Cloudflare R2 媒体存储**：绑定 `WORKSHOP_R2` 后，书籍封面、角色立绘、题图与补充插画统一存放在**关闭公开 `r2.dev` 域**的私有桶中；服务端强制校验二进制魔数（拒绝 SVG/HTML 等可执行类型）并对 `/api/media/:id` 输出全套安全头与沙盒 CSP，删书或删卡时自动同步清理孤立 R2 对象。
 - **纯本地与离线创作兼容**：本地运行 `node server.mjs` 时自动持久化到已 gitignore 的 `data/.workshop-workspace.local.json` 与 `data/media/`；纯静态未配置云端存储时自动回退至浏览器本地保存，并支持导出 Field-level Diff 变更清单与 JSON 备份。
-- **可配置云端自动同步（`设置 → 自动同步`）**：统一收纳「词典与规则 / 外观与字体 / 账户与集成 / 自动同步」于侧栏左下角「**设置**」面板；支持随时开关自动同步、一键选用 `30s / 1min / 5min / 15min / 30min / 1h` 预设频率，或手动自定义 5 秒 – 24 小时同步间隔（同时每笔改动仍会优先即时保存至本地浏览器缓存防丢）。
+- **可配置云端/本地自动同步（`设置 → 自动同步`）**：统一收纳「词典与规则 / 外观与字体 / 账户与集成 / 自动同步」于侧栏左下角「**设置**」面板；支持随时开关自动同步、一键选用 **修改后立即保存（实时）** / `30s` / `1min` / `5min` / `15min` / `30min` / `1h` 预设，或手动自定义 5 秒 – 24 小时同步间隔（本地 `node server.mjs` / Docker 部署自动默认开启「修改后立即保存」并自适应本地文案，Cloudflare 云端默认 `30s`）。
 - **页面内手动连接 Notion**：在侧栏左下角打开「**设置 → 账户与集成 → 连接 Notion**」，输入 Integration Token 并粘贴 7 个数据库 ID 或完整 Notion 链接（自动提取 UUID），可逐库实时「测试连接」检查授权状态并保存启用；密钥经 `AES-256-GCM` 加密持久化，接口绝不向前端回传明文 Token。
 - **纵深传输、存储与边缘 WAF 加固**：
   - 配合针对工坊主机的免费 Cloudflare WAF 自定义规则拦截 `.php` / `.env` / `.git` / `wp-*` 等常见扫描探针，并在边缘为 `POST /api/auth/login` 配置速率限制；
@@ -137,7 +137,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.1.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.1.1.zip 后进入目录
 node server.mjs
 ```
 

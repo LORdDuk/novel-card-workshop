@@ -4957,6 +4957,11 @@ summary,
   transform: scale(0.98);
 }
 
+.sync-preset-btn.is-immediate {
+  grid-column: 1 / -1;
+  font-family: var(--font-sans);
+}
+
 .sync-preset-btn[aria-pressed='true'] {
   border-color: var(--accent);
   background: var(--accent-soft);

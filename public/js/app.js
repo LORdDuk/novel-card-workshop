@@ -49,6 +49,8 @@ import {
 } from './core/appearance.js';
 import {
   DEFAULT_AUTO_SYNC_PREFS,
+  IMMEDIATE_DEBOUNCE_MS,
+  IMMEDIATE_SYNC_SECONDS,
   formatSyncInterval,
   formatSyncIntervalShort,
   loadAutoSyncPrefs,
@@ -286,8 +288,15 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
       recordSyncedProjectMapFromPayload(res.data.workspace || workspace);
       saveCloudSyncMeta({ revision: rev, updatedAt: updAt, dirty: false });
       renderSidebar();
+      const isLocalFile = appState.workspaceStorage === 'local-file';
       if (manualToast) {
-        showToast(force ? `已以本机版本覆盖云端（修订 #${rev}）` : `已同步至云端（修订 #${rev}）`);
+        showToast(
+          force
+            ? `已以本机版本覆盖云端（修订 #${rev}）`
+            : isLocalFile
+              ? `已保存至本地文件（修订 #${rev}）`
+              : `已同步至云端（修订 #${rev}）`
+        );
       }
       return true;
     }
@@ -307,7 +316,7 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
     appState.cloudSyncError = res.data?.error || '云端保存失败，改动已暂存本地';
     markLocalWorkspaceDirty(true);
     if (appState.autoSync.enabled && !keepalive && !cloudSaveTimer) {
-      const retryDelayMs = Math.max(5000, Number(appState.autoSync.intervalSeconds || 30) * 1000);
+      const retryDelayMs = resolveAutoSyncDelayMs(true);
       appState.cloudNextSyncAt = Date.now() + retryDelayMs;
       cloudSaveTimer = setTimeout(() => {
         cloudSaveTimer = null;
@@ -323,7 +332,7 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
     appState.cloudSyncError = err?.message || '网络异常，改动已暂存本地';
     markLocalWorkspaceDirty(true);
     if (appState.autoSync.enabled && !keepalive && !cloudSaveTimer) {
-      const retryDelayMs = Math.max(5000, Number(appState.autoSync.intervalSeconds || 30) * 1000);
+      const retryDelayMs = resolveAutoSyncDelayMs(true);
       appState.cloudNextSyncAt = Date.now() + retryDelayMs;
       cloudSaveTimer = setTimeout(() => {
         cloudSaveTimer = null;
@@ -343,6 +352,14 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
       }
     }
   }
+}
+
+function resolveAutoSyncDelayMs(forRetry = false) {
+  const secs = Number(appState.autoSync.intervalSeconds);
+  if (secs === IMMEDIATE_SYNC_SECONDS) {
+    return forRetry ? 15000 : IMMEDIATE_DEBOUNCE_MS;
+  }
+  return Math.max(5000, (secs || 30) * 1000);
 }
 
 function scheduleCloudWorkspaceSave({ immediate = false } = {}) {
@@ -377,8 +394,13 @@ function scheduleCloudWorkspaceSave({ immediate = false } = {}) {
 
   appState.cloudSyncStatus = 'pending';
   appState.cloudSyncError = '';
+  const isImmediateMode = Number(appState.autoSync.intervalSeconds) === IMMEDIATE_SYNC_SECONDS;
+  if (isImmediateMode && cloudSaveTimer) {
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+  }
   if (!cloudSaveTimer) {
-    const delayMs = Math.max(5000, Number(appState.autoSync.intervalSeconds || 30) * 1000);
+    const delayMs = resolveAutoSyncDelayMs(false);
     appState.cloudNextSyncAt = Date.now() + delayMs;
     cloudSaveTimer = setTimeout(() => {
       cloudSaveTimer = null;
@@ -401,7 +423,7 @@ function applyAutoSyncPrefsChange(nextPrefs) {
     const isDirty = loadCloudSyncMeta().dirty || appState.cloudSyncStatus === 'pending';
     if (isDirty) {
       if (appState.autoSync.enabled) {
-        const delayMs = Math.max(5000, Number(appState.autoSync.intervalSeconds || 30) * 1000);
+        const delayMs = resolveAutoSyncDelayMs(false);
         appState.cloudSyncStatus = 'pending';
         appState.cloudNextSyncAt = Date.now() + delayMs;
         cloudSaveTimer = setTimeout(() => {
@@ -767,28 +789,37 @@ function renderSidebar() {
     demoBtn.setAttribute('aria-pressed', 'false');
     demoLabel.textContent = '演示沙盒';
     if (appState.cloudWorkspace) {
+      const isLocalFile = appState.workspaceStorage === 'local-file';
+      const isImmediate = Number(appState.autoSync.intervalSeconds) === IMMEDIATE_SYNC_SECONDS;
+      const actionVerb = isLocalFile ? '保存' : '同步';
       const prefix =
         appState.workspaceStorage === 'cloudflare-d1'
           ? 'Cloudflare D1 云端'
           : appState.workspaceStorage === 'cloudflare-kv'
             ? 'Cloudflare 云端'
             : '本地文件';
-      const policyHint = appState.autoSync.enabled
-        ? `自动同步：每 ${formatSyncInterval(appState.autoSync.intervalSeconds)}`
-        : '自动同步：已关闭（手动同步）';
+      const policyHint = !appState.autoSync.enabled
+        ? `自动${actionVerb}：已关闭（手动${actionVerb}）`
+        : isImmediate
+          ? isLocalFile
+            ? '自动保存：修改后立即写入本地'
+            : '自动同步：修改后立即同步'
+          : `自动${actionVerb}：每 ${formatSyncInterval(appState.autoSync.intervalSeconds)}`;
       modeLabelEl.classList.add('is-clickable');
       if (appState.cloudSyncStatus === 'syncing') {
         modeLabelEl.classList.add('is-syncing');
-        modeLabelEl.textContent = `${prefix} · 同步中…`;
-        modeLabelEl.title = `${policyHint} · 正在同步到云端`;
+        modeLabelEl.textContent = `${prefix} · ${actionVerb}中…`;
+        modeLabelEl.title = `${policyHint} · 正在写入持久化存储`;
       } else if (appState.cloudSyncStatus === 'pending') {
         modeLabelEl.classList.add('is-pending');
         if (appState.autoSync.enabled) {
-          modeLabelEl.textContent = `${prefix} · 待自动同步（${formatSyncIntervalShort(appState.autoSync.intervalSeconds)}）`;
-          modeLabelEl.title = `${policyHint} · 点击可立即同步或调整频率`;
+          modeLabelEl.textContent = isImmediate
+            ? `${prefix} · 自动${actionVerb}中…`
+            : `${prefix} · 待自动${actionVerb}（${formatSyncIntervalShort(appState.autoSync.intervalSeconds)}）`;
+          modeLabelEl.title = `${policyHint} · 点击可立即${actionVerb}或调整频率`;
         } else {
-          modeLabelEl.textContent = `${prefix} · 有未同步改动（手动）`;
-          modeLabelEl.title = `${policyHint} · 点击立即推送到云端`;
+          modeLabelEl.textContent = `${prefix} · 有未${actionVerb}改动（手动）`;
+          modeLabelEl.title = `${policyHint} · 点击立即写入`;
         }
       } else if (appState.cloudSyncStatus === 'conflict') {
         modeLabelEl.classList.add('is-conflict');
@@ -797,15 +828,15 @@ function renderSidebar() {
       } else if (appState.cloudSyncStatus === 'error') {
         modeLabelEl.classList.add('is-error');
         modeLabelEl.textContent = `${prefix}待重试 · 已暂存本地`;
-        modeLabelEl.title = `${policyHint} · 上次同步失败，点击查看或手动重试`;
+        modeLabelEl.title = `${policyHint} · 上次写入失败，点击查看或手动重试`;
       } else {
         modeLabelEl.classList.add('is-synced');
         modeLabelEl.textContent =
           !isLocalProj && appState.liveNotionMode
             ? 'Notion 权威源 · 直连（云端兜底）'
             : isLocalProj
-              ? `${prefix}书目 · 已同步`
-              : `${prefix}库 · 已同步`;
+              ? `${prefix}书目 · 已${actionVerb}`
+              : `${prefix}库 · 已${actionVerb}`;
         modeLabelEl.title = `${policyHint} · 点击打开同步审阅`;
       }
     } else {
@@ -1658,6 +1689,7 @@ async function bootstrap() {
   const authErr = document.getElementById('auth-error');
 
   applyServerCapabilities(authCheck.data);
+  appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
 
   if (authCheck.data?.misconfigured) {
     authScreen.classList.remove('hidden');
@@ -1686,6 +1718,7 @@ async function bootstrap() {
       const refreshedMe = await apiFetch('./api/auth/me', { method: 'GET' });
       if (refreshedMe.ok && refreshedMe.data) {
         applyServerCapabilities(refreshedMe.data);
+        appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
       }
       await initWorkspace();
     });
