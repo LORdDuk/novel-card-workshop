@@ -4,7 +4,11 @@ import {
   CARD_TYPES,
   REFERENCE_TABOO_PRESET,
   checkTabooWords,
+  classifyMaturityStats,
+  collectCardSearchableText,
   createEmptySnapshot,
+  getMaturityMeta,
+  isCardLocked,
   validateSnapshot
 } from '../lib/schema.mjs';
 import { createDemoSnapshot } from '../public/js/demo-data.js';
@@ -57,5 +61,72 @@ describe('schema & validation', () => {
     assert.ok(words.includes('境界'));
     assert.ok(words.includes('突破'));
     assert.ok(words.includes('战力'));
+  });
+
+  it('classifies canonical and legacy maturity values accurately across decks', () => {
+    const demo = createDemoSnapshot();
+    assert.deepEqual(classifyMaturityStats(demo.cards), {
+      locked: 10,
+      draft: 9,
+      pending: 9,
+      archived: 0,
+      total: 28
+    });
+
+    const snap = createEmptySnapshot();
+    snap.cards.char.push(
+      { id: 'c_canon', title: '甲', maturity: '🟢 已锁定定稿' },
+      { id: 'c_legacy_lock', title: '乙', maturity: '🔒 已锁定' },
+      { id: 'c_legacy_draft', title: '丙', maturity: '📝 暂定草案' },
+      { id: 'c_legacy_arch', title: '丁', maturity: '🗄️ 已废弃归档' },
+      { id: 'c_idea', title: '戊', maturity: '💡 灵感孵化' }
+    );
+    snap.cards.clue.push(
+      { id: 'cl_done', title: '线一', status: '已确认闭合' },
+      { id: 'cl_wait', title: '线二', status: '待拍板' }
+    );
+
+    assert.equal(isCardLocked(snap.cards.char[0], 'char'), true);
+    assert.equal(isCardLocked(snap.cards.char[1], 'char'), true);
+    assert.equal(isCardLocked(snap.cards.char[4], 'char'), false);
+    assert.equal(isCardLocked(snap.cards.clue[0], 'clue'), true);
+    assert.equal(getMaturityMeta('🔒 已锁定')?.tone, 'locked');
+
+    assert.deepEqual(classifyMaturityStats(snap.cards), {
+      locked: 3,
+      draft: 1,
+      pending: 2,
+      archived: 1,
+      total: 7
+    });
+  });
+
+  it('collects searchable card text for taboo checks while skipping technical metadata', () => {
+    const cardObj = {
+      id: '境界_char_id',
+      code: '铜铃_CODE',
+      coverMediaId: 'med_境界_01',
+      surfaceCampId: '铜铃_camp_id',
+      factionIds: ['境界_fac_id'],
+      maturity: '🟢 已锁定定稿',
+      title: '青铜铎主',
+      desireAndFear: '忌惮夜半铜铃作响',
+      body: '绝不按境界划分高下',
+      gallery: [{ mediaId: 'med_铜铃', caption: '手持铜铃立绘' }]
+    };
+
+    const collected = collectCardSearchableText(cardObj);
+    assert.match(collected, /青铜铎主/);
+    assert.match(collected, /手持铜铃立绘/);
+    assert.doesNotMatch(collected, /境界_char_id|铜铃_CODE|med_境界_01|铜铃_camp_id|境界_fac_id|med_铜铃/);
+
+    const hits = checkTabooWords(cardObj, ['铜铃', '境界', 'med_境界_01']);
+    assert.deepEqual(
+      hits.map((h) => ({ word: h.word, count: h.count })),
+      [
+        { word: '铜铃', count: 2 },
+        { word: '境界', count: 1 }
+      ]
+    );
   });
 });

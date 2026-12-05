@@ -51,6 +51,69 @@ export const CLUE_STATUS_STYLE_MAP = {
   '已废弃归档': { tone: 'archived' }
 };
 
+const LEGACY_MATURITY_STYLE_MAP = {
+  '🔒 已锁定': { tone: 'locked', label: '已锁定' },
+  '📝 暂定草案': { tone: 'draft', label: '暂定草案' },
+  '🗄️ 已废弃归档': { tone: 'archived', label: '已废弃' }
+};
+
+export function getMaturityMeta(maturity) {
+  if (!maturity) return null;
+  if (MATURITY_STYLE_MAP[maturity]) return MATURITY_STYLE_MAP[maturity];
+  if (LEGACY_MATURITY_STYLE_MAP[maturity]) return LEGACY_MATURITY_STYLE_MAP[maturity];
+  const label = String(maturity)
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D]+\s*/gu, '')
+    .trim();
+  return { tone: 'draft', label: label || String(maturity) };
+}
+
+export function getClueStatusTone(status) {
+  switch (status) {
+    case '已确认闭合':
+      return 'locked';
+    case '暂定方向':
+      return 'draft';
+    case '已埋设待回收':
+      return 'idea';
+    case '待拍板':
+      return 'pending';
+    case '已废弃归档':
+      return 'archived';
+    default:
+      return status ? 'draft' : 'pending';
+  }
+}
+
+export function isCardLocked(card, typeKey) {
+  if (!card) return false;
+  if (typeKey === 'clue') return getClueStatusTone(card.status) === 'locked';
+  return getMaturityMeta(card.maturity)?.tone === 'locked';
+}
+
+export function classifyMaturityStats(cards = {}) {
+  let locked = 0;
+  let draft = 0;
+  let pending = 0;
+  let archived = 0;
+
+  for (const typeDef of CARD_TYPES) {
+    const list = Array.isArray(cards[typeDef.key]) ? cards[typeDef.key] : [];
+    for (const card of list) {
+      const tone =
+        typeDef.key === 'clue'
+          ? getClueStatusTone(card.status)
+          : getMaturityMeta(card.maturity)?.tone || 'pending';
+      if (tone === 'locked') locked += 1;
+      else if (tone === 'draft') draft += 1;
+      else if (tone === 'archived') archived += 1;
+      else pending += 1;
+    }
+  }
+
+  const total = locked + draft + pending + archived;
+  return { locked, draft, pending, archived, total };
+}
+
 export const CARD_TYPES = [
   {
     key: 'camp',
@@ -234,11 +297,50 @@ export function createEmptySnapshot(meta = {}) {
   };
 }
 
+const TABOO_SKIP_KEYS = new Set([
+  'id',
+  'code',
+  'coverMediaId',
+  'maturity',
+  'status',
+  'createdAt',
+  'updatedAt',
+  '_typeKey',
+  'order'
+]);
+
 /**
- * 扫描文本中的自定义禁词列表，返回命中记录
+ * 提取卡片中供避讳词检测的可编辑文本字段（跳过系统元数据与关联 ID）
  */
-export function checkTabooWords(text, tabooWords = []) {
-  const source = String(text || '');
+export function collectCardSearchableText(card) {
+  if (card == null) return '';
+  if (typeof card !== 'object') return String(card);
+  const parts = [];
+  for (const [key, value] of Object.entries(card)) {
+    if (TABOO_SKIP_KEYS.has(key) || /(?:Id|Ids)$/.test(key)) continue;
+    if (typeof value === 'string') {
+      if (value.trim()) parts.push(value);
+    } else if (Array.isArray(value)) {
+      for (const item of value) {
+        if (typeof item === 'string' && item.trim()) {
+          parts.push(item);
+        } else if (item && typeof item === 'object' && typeof item.caption === 'string' && item.caption.trim()) {
+          parts.push(item.caption);
+        }
+      }
+    }
+  }
+  return parts.join('\n');
+}
+
+/**
+ * 扫描文本或卡片对象中的自定义禁词列表，返回命中记录
+ */
+export function checkTabooWords(textOrCard, tabooWords = []) {
+  const source =
+    textOrCard && typeof textOrCard === 'object'
+      ? collectCardSearchableText(textOrCard)
+      : String(textOrCard || '');
   const cleanWords = Array.from(
     new Set(
       (Array.isArray(tabooWords) ? tabooWords : [])

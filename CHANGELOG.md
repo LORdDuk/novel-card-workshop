@@ -2,6 +2,11 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.1.2 — 首页总览诊断修复与成熟度语义色彩区分（2026-12-05）
+- **修复首页总览成熟度统计文案错配（[schema.js](./public/js/core/schema.js)、[overview.js](./public/js/views/overview.js)）**：将 `overview.js` 中遗留的 `'🔒 已锁定'` / `'📝 暂定草案'` / `'🗄️ 已废弃归档'` 硬编码抽离重构为共享函数 `classifyMaturityStats()` 与 `isCardLocked()`，同步兼容现行选项（`'🟢 已锁定定稿'`、`'🟡 暂定草案'`、`'⚫ 已废弃'`）及旧版历史数据；总览顶部成熟度分布条与各档案磁贴 `已锁定` 计数恢复准确。
+- **修复首页总览避讳词诊断无效（[schema.js](./public/js/core/schema.js)、[overview.js](./public/js/views/overview.js)）**：新增 `collectCardSearchableText(card)` 并让 `checkTabooWords()` 同时支持文本与卡片对象（提取标题、设定字段、正文与图注，跳过技术 `id` 与关联字段），使总览「避讳词提示」与单卡详情实时预警完全一致。
+- **强化已锁定与未锁定成熟度色彩辨识（[dom.js](./public/js/utils/dom.js)、[workshop.css](./public/styles/workshop.css)）**：全站 9 款浅色/深色主题统一新增达标 WCAG AA（`>= 4.5:1`）的语义色阶，升级 `.maturity-inline` 微胶囊与总览进度条（已锁定定稿为翠绿实心勾、暂定草案为琥珀金环、灵感孵化为青靛虚线环、未决依赖/待拍板为朱砂红半圆、已废弃为淡灰删除线）。
+
 ## v2.1.1 — 「修改后立即保存」实时预设与本地部署自适应默认（2026-12-05）
 - **新增「修改后立即保存」预设**：在 `设置 → 自动同步` 顶部新增首选项「修改后立即保存」（`1.2s` 防抖实时落盘），适合单人高强度连续填卡与拥有 D1 充裕额度的环境。
 - **本地 / Docker 部署智能默认与自适应文案**：运行本地 `node server.mjs` 或 `docker-compose.yml`（`workspaceStorage === 'local-file'`）且尚未手动更改设置时，自动默认选中「开启 · 修改后立即保存」，同步将「云端同步」等文案切换为「本地自动保存 / 已保存」；Cloudflare 云端保持默认 `30s` 并在 D1 环境下可一键切至实时。

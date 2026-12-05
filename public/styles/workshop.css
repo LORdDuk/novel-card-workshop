@@ -34,6 +34,19 @@
   --status-ok: #2F7D57;
   --status-warn: #B7791F;
 
+  --tone-locked-ink: #1B6542;
+  --tone-locked-soft: rgba(27, 101, 66, 0.10);
+  --tone-locked-border: rgba(27, 101, 66, 0.28);
+  --tone-draft-ink: #85520B;
+  --tone-draft-soft: rgba(183, 121, 31, 0.11);
+  --tone-draft-border: rgba(183, 121, 31, 0.28);
+  --tone-idea-ink: #375278;
+  --tone-idea-soft: rgba(55, 82, 120, 0.10);
+  --tone-idea-border: rgba(55, 82, 120, 0.25);
+  --tone-pending-ink: #B5382A;
+  --tone-pending-soft: rgba(181, 56, 42, 0.10);
+  --tone-pending-border: rgba(181, 56, 42, 0.28);
+
   --radius-sm: 6px;
   --radius-md: 8px;
 
@@ -178,6 +191,19 @@
   --danger-contrast: #1A1616;
   --status-ok: #6FCF97;
   --status-warn: #F2C94C;
+
+  --tone-locked-ink: #74D6A2;
+  --tone-locked-soft: rgba(116, 214, 162, 0.13);
+  --tone-locked-border: rgba(116, 214, 162, 0.30);
+  --tone-draft-ink: #ECC26E;
+  --tone-draft-soft: rgba(236, 194, 110, 0.13);
+  --tone-draft-border: rgba(236, 194, 110, 0.30);
+  --tone-idea-ink: #9EBCE6;
+  --tone-idea-soft: rgba(158, 188, 230, 0.13);
+  --tone-idea-border: rgba(158, 188, 230, 0.28);
+  --tone-pending-ink: #F59B95;
+  --tone-pending-soft: rgba(239, 133, 126, 0.13);
+  --tone-pending-border: rgba(239, 133, 126, 0.30);
 }
 
 [data-theme='everforest-dark'] {
@@ -210,6 +236,19 @@
   --danger-contrast: #1A1616;
   --status-ok: #6FCF97;
   --status-warn: #F2C94C;
+
+  --tone-locked-ink: #74D6A2;
+  --tone-locked-soft: rgba(116, 214, 162, 0.13);
+  --tone-locked-border: rgba(116, 214, 162, 0.30);
+  --tone-draft-ink: #ECC26E;
+  --tone-draft-soft: rgba(236, 194, 110, 0.13);
+  --tone-draft-border: rgba(236, 194, 110, 0.30);
+  --tone-idea-ink: #9EBCE6;
+  --tone-idea-soft: rgba(158, 188, 230, 0.13);
+  --tone-idea-border: rgba(158, 188, 230, 0.28);
+  --tone-pending-ink: #F59B95;
+  --tone-pending-soft: rgba(239, 133, 126, 0.13);
+  --tone-pending-border: rgba(239, 133, 126, 0.30);
 }
 
 [data-theme='nord-dark'] {
@@ -242,6 +281,19 @@
   --danger-contrast: #1A1616;
   --status-ok: #6FCF97;
   --status-warn: #F2C94C;
+
+  --tone-locked-ink: #74D6A2;
+  --tone-locked-soft: rgba(116, 214, 162, 0.13);
+  --tone-locked-border: rgba(116, 214, 162, 0.30);
+  --tone-draft-ink: #ECC26E;
+  --tone-draft-soft: rgba(236, 194, 110, 0.13);
+  --tone-draft-border: rgba(236, 194, 110, 0.30);
+  --tone-idea-ink: #9EBCE6;
+  --tone-idea-soft: rgba(158, 188, 230, 0.13);
+  --tone-idea-border: rgba(158, 188, 230, 0.28);
+  --tone-pending-ink: #F59B95;
+  --tone-pending-soft: rgba(239, 133, 126, 0.13);
+  --tone-pending-border: rgba(239, 133, 126, 0.30);
 }
 
 [data-theme='rose-moon'] {
@@ -274,6 +326,19 @@
   --danger-contrast: #1A1616;
   --status-ok: #6FCF97;
   --status-warn: #F2C94C;
+
+  --tone-locked-ink: #74D6A2;
+  --tone-locked-soft: rgba(116, 214, 162, 0.13);
+  --tone-locked-border: rgba(116, 214, 162, 0.30);
+  --tone-draft-ink: #ECC26E;
+  --tone-draft-soft: rgba(236, 194, 110, 0.13);
+  --tone-draft-border: rgba(236, 194, 110, 0.30);
+  --tone-idea-ink: #9EBCE6;
+  --tone-idea-soft: rgba(158, 188, 230, 0.13);
+  --tone-idea-border: rgba(158, 188, 230, 0.28);
+  --tone-pending-ink: #F59B95;
+  --tone-pending-soft: rgba(239, 133, 126, 0.13);
+  --tone-pending-border: rgba(239, 133, 126, 0.30);
 }
 
 /* 字体家族档位 */
@@ -1228,23 +1293,52 @@ summary,
   transform: translateX(14px);
 }
 
-/* ---------------- 成熟度几何圆点 ---------------- */
+/* ---------------- 成熟度语义胶囊 ---------------- */
 
 .maturity-inline {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-muted);
   font-size: 12px;
+  line-height: 1.35;
+  font-weight: 500;
   color: var(--ink-muted);
   white-space: nowrap;
 }
 
-.maturity-inline.is-pending {
-  color: var(--accent);
+.maturity-inline.is-locked {
+  color: var(--tone-locked-ink);
+  background: var(--tone-locked-soft);
+  border-color: var(--tone-locked-border);
 }
 
-.maturity-inline.is-locked {
-  color: var(--ink);
+.maturity-inline.is-draft {
+  color: var(--tone-draft-ink);
+  background: var(--tone-draft-soft);
+  border-color: var(--tone-draft-border);
+}
+
+.maturity-inline.is-idea {
+  color: var(--tone-idea-ink);
+  background: var(--tone-idea-soft);
+  border-color: var(--tone-idea-border);
+}
+
+.maturity-inline.is-pending {
+  color: var(--tone-pending-ink);
+  background: var(--tone-pending-soft);
+  border-color: var(--tone-pending-border);
+}
+
+.maturity-inline.is-archived {
+  color: var(--ink-subtle);
+  background: var(--surface-muted);
+  border-color: var(--border);
+  text-decoration: line-through;
 }
 
 /* ---------------- 画廊卡片网格 ---------------- */
@@ -2476,45 +2570,49 @@ summary,
 }
 
 .legend-dot.is-locked {
-  background: var(--ink);
+  background: var(--tone-locked-ink);
 }
 
 .legend-dot.is-draft {
-  background: var(--border-hover);
+  background: var(--tone-draft-ink);
 }
 
 .legend-dot.is-pending {
-  background: var(--accent);
+  background: var(--tone-pending-ink);
 }
 
 .legend-dot.is-archived {
-  background: var(--border);
+  background: var(--border-hover);
 }
 
 .overview-progress-bar {
   display: flex;
   width: 100%;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--surface-muted);
   overflow: hidden;
   gap: 1px;
 }
 
+.bar-seg {
+  transition: width 0.25s ease;
+}
+
 .bar-seg.is-locked {
-  background: var(--ink);
+  background: var(--tone-locked-ink);
 }
 
 .bar-seg.is-draft {
-  background: var(--border-hover);
+  background: var(--tone-draft-ink);
 }
 
 .bar-seg.is-pending {
-  background: var(--accent);
+  background: var(--tone-pending-ink);
 }
 
 .bar-seg.is-archived {
-  background: var(--border);
+  background: var(--border-hover);
 }
 
 .overview-deck-grid {

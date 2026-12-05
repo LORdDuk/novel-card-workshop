@@ -167,6 +167,11 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
       assert.ok(cr(merged['--ink-subtle'], merged['--sidebar-bg']) >= 4.5, `${id} --ink-subtle vs --sidebar-bg < 4.5`);
       assert.ok(cr(merged['--danger'], merged['--surface']) >= 4.5, `${id} --danger vs --surface < 4.5`);
       assert.ok(cr(merged['--danger-contrast'], merged['--danger']) >= 4.5, `${id} --danger-contrast vs --danger < 4.5`);
+      assert.ok(cr(merged['--tone-locked-ink'], merged['--surface']) >= 4.5, `${id} --tone-locked-ink vs --surface < 4.5`);
+      assert.ok(cr(merged['--tone-locked-ink'], merged['--sidebar-bg']) >= 4.5, `${id} --tone-locked-ink vs --sidebar-bg < 4.5`);
+      assert.ok(cr(merged['--tone-draft-ink'], merged['--surface']) >= 4.5, `${id} --tone-draft-ink vs --surface < 4.5`);
+      assert.ok(cr(merged['--tone-idea-ink'], merged['--surface']) >= 4.5, `${id} --tone-idea-ink vs --surface < 4.5`);
+      assert.ok(cr(merged['--tone-pending-ink'], merged['--surface']) >= 4.5, `${id} --tone-pending-ink vs --surface < 4.5`);
     }
 
     assert.match(css, /\.btn:active:not\(:disabled\)/);
@@ -193,5 +198,25 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(settingsJs, /id:\s*'autosync'/);
     assert.match(settingsJs, /autosync-enabled-toggle/);
     assert.match(settingsJs, /autosync-custom-form/);
+  });
+
+  it('uses schema maturity helpers and semantic color pills in overview and dom utils', () => {
+    const overviewJs = readText('public/js/views/overview.js');
+    assert.doesNotMatch(overviewJs, /'🔒 已锁定'/);
+    assert.match(overviewJs, /classifyMaturityStats\(/);
+    assert.match(overviewJs, /isCardLocked\(/);
+    assert.match(overviewJs, /checkTabooWords\(collectCardSearchableText\(card\)/);
+
+    const domJs = readText('public/js/utils/dom.js');
+    assert.match(domJs, /getMaturityMeta\(/);
+    assert.match(domJs, /getClueStatusTone\(/);
+    assert.match(domJs, /is-\$\{(?:meta\.tone|tone)\}/);
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.maturity-inline\.is-locked\b/);
+    assert.match(css, /\.maturity-inline\.is-draft\b/);
+    assert.match(css, /\.maturity-inline\.is-idea\b/);
+    assert.match(css, /\.maturity-inline\.is-pending\b/);
+    assert.match(css, /\.maturity-inline\.is-archived\b/);
   });
 });

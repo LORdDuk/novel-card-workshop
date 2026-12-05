@@ -1,4 +1,4 @@
-import { MATURITY_STYLE_MAP, CLUE_STATUS_STYLE_MAP } from '../core/schema.js';
+import { CLUE_STATUS_STYLE_MAP, getClueStatusTone, getMaturityMeta } from '../core/schema.js';
 
 export const ICONS = {
   plus: `<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg>`,
@@ -55,38 +55,32 @@ export function getCardDisplayName(cardIndex, id) {
 
 function maturityDotSvg(tone) {
   switch (tone) {
-    case 'idea':
-      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-dasharray="2 1.6"/></svg>`;
-    case 'pending':
-      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 1.2A3.8 3.8 0 0 0 5 8.8Z" fill="currentColor"/></svg>`;
     case 'locked':
-      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>`;
+      return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.8" fill="currentColor"/><path d="M3.7 6.1l1.55 1.55 3.1-3.2" fill="none" stroke="var(--surface)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case 'idea':
+      return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.35" stroke-dasharray="2.2 1.7"/></svg>`;
+    case 'pending':
+      return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.8A4.2 4.2 0 0 0 6 10.2Z" fill="currentColor"/></svg>`;
     case 'archived':
-      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.65"/><line x1="2.4" y1="7.6" x2="7.6" y2="2.4" stroke="currentColor" stroke-width="1.2"/></svg>`;
+      return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.25" opacity="0.7"/><line x1="3" y1="9" x2="9" y2="3" stroke="currentColor" stroke-width="1.25"/></svg>`;
     case 'draft':
     default:
-      return `<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`;
+      return `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.45"/></svg>`;
   }
 }
 
 export function renderMaturityIndicator(maturity) {
   if (!maturity) return '';
-  const meta = MATURITY_STYLE_MAP[maturity] || { tone: 'draft', label: stripEmojiLabel(maturity) };
-  const toneClass = meta.tone === 'pending' ? ' is-pending' : meta.tone === 'locked' ? ' is-locked' : '';
+  const meta = getMaturityMeta(maturity);
+  if (!meta) return '';
+  const toneClass = meta.tone ? ` is-${meta.tone}` : '';
   return `<span class="maturity-inline${toneClass}">${maturityDotSvg(meta.tone)}<span>${escapeHtml(meta.label)}</span></span>`;
 }
 
 export function renderClueStatusIndicator(status) {
   if (!status) return '';
-  const mapTone = {
-    '待拍板': 'pending',
-    '暂定方向': 'draft',
-    '已埋设待回收': 'idea',
-    '已确认闭合': 'locked',
-    '已废弃归档': 'archived'
-  };
-  const tone = mapTone[status] || 'draft';
-  const toneClass = tone === 'pending' ? ' is-pending' : tone === 'locked' ? ' is-locked' : '';
+  const tone = getClueStatusTone(status);
+  const toneClass = tone ? ` is-${tone}` : '';
   return `<span class="maturity-inline${toneClass}">${maturityDotSvg(tone)}<span>${escapeHtml(status)}</span></span>`;
 }
 

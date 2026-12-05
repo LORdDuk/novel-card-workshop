@@ -1,4 +1,11 @@
-import { CARD_TYPES, checkTabooWords, getCardType } from '../core/schema.js';
+import {
+  CARD_TYPES,
+  checkTabooWords,
+  classifyMaturityStats,
+  collectCardSearchableText,
+  getCardType,
+  isCardLocked
+} from '../core/schema.js';
 import { computeDiff, isDoubleAgent } from '../core/store.js';
 import {
   ICONS,
@@ -48,33 +55,6 @@ function collectRelationStats(cards = {}) {
   return { degreeMap, edgeCount: seenEdges.size };
 }
 
-function classifyMaturity(cards = {}) {
-  let locked = 0;
-  let draft = 0;
-  let pending = 0;
-  let archived = 0;
-
-  for (const typeDef of CARD_TYPES) {
-    const list = Array.isArray(cards[typeDef.key]) ? cards[typeDef.key] : [];
-    for (const card of list) {
-      if (typeDef.key === 'clue') {
-        if (card.status === '已确认闭合') locked += 1;
-        else if (card.status === '暂定方向') draft += 1;
-        else if (card.status === '已废弃归档') archived += 1;
-        else pending += 1;
-      } else {
-        if (card.maturity === '🔒 已锁定') locked += 1;
-        else if (card.maturity === '📝 暂定草案') draft += 1;
-        else if (card.maturity === '🗄️ 已废弃归档') archived += 1;
-        else pending += 1;
-      }
-    }
-  }
-
-  const total = locked + draft + pending + archived;
-  return { locked, draft, pending, archived, total };
-}
-
 function getDeckSecondaryStat(typeKey, list, allCards) {
   if (list.length === 0) return '暂无卡片';
   if (typeKey === 'char') {
@@ -93,7 +73,7 @@ function getDeckSecondaryStat(typeKey, list, allCards) {
     const unlinked = list.filter((f) => !f.campId).length;
     if (unlinked > 0) return `${unlinked} 个未归属阵营`;
   }
-  const locked = list.filter((c) => c.maturity === '🔒 已锁定').length;
+  const locked = list.filter((c) => isCardLocked(c, typeKey)).length;
   return `已锁定 ${locked}`;
 }
 
@@ -208,7 +188,7 @@ export function renderOverviewView(container, state, actions) {
 
   const cardIndex = buildCardIndex(state.cards);
   const { degreeMap, edgeCount } = collectRelationStats(state.cards);
-  const maturityStats = classifyMaturity(state.cards);
+  const maturityStats = classifyMaturityStats(state.cards);
   const diff = computeDiff(actions.getBaseline ? actions.getBaseline() : null, state.cards);
 
   const pct = (n) => (maturityStats.total > 0 ? ((n / maturityStats.total) * 100).toFixed(2) : '0');
@@ -255,7 +235,7 @@ export function renderOverviewView(container, state, actions) {
   if (tabooWords.length > 0) {
     for (const typeDef of CARD_TYPES) {
       for (const card of state.cards[typeDef.key] || []) {
-        const hits = checkTabooWords(card, tabooWords);
+        const hits = checkTabooWords(collectCardSearchableText(card), tabooWords);
         if (hits.length > 0) {
           tabooHits.push({ typeKey: typeDef.key, typeName: typeDef.name, card, hits });
         }
@@ -332,12 +312,12 @@ export function renderOverviewView(container, state, actions) {
   }
 
   if (tabooHits.length > 0) {
+    const shownTaboo = tabooHits.slice(0, 4);
     diagnosticGroupsHtml.push(`
       <div class="overview-diag-group">
         <div class="overview-diag-label">避讳词提示（${tabooHits.length}）</div>
         <div class="overview-list">
-          ${tabooHits
-            .slice(0, 4)
+          ${shownTaboo
             .map(
               (item) => `
               <button type="button" class="overview-row" data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}">
@@ -353,6 +333,11 @@ export function renderOverviewView(container, state, actions) {
             )
             .join('')}
         </div>
+        ${
+          tabooHits.length > shownTaboo.length
+            ? `<div class="overview-diag-more">其余 ${tabooHits.length - shownTaboo.length} 张暂未列出</div>`
+            : ''
+        }
       </div>
     `);
   }
