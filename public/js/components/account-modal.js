@@ -3,6 +3,11 @@ import { escapeHtml } from '../utils/dom.js';
 import { closeModal, setupModalShell } from './sync-modal.js';
 
 const NOTION_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
+let cachedNotionStatus = null;
+
+export function resetAccountPanelCache() {
+  cachedNotionStatus = null;
+}
 
 function orderedNotionTypes() {
   return NOTION_DECK_ORDER.map((key) => CARD_TYPES.find((t) => t.key === key)).filter(Boolean);
@@ -72,23 +77,27 @@ export function mountAccountPanel({
   showToast
 }) {
 
+  const cached = cachedNotionStatus;
   const state = {
     tab: initialTab === 'password' ? 'password' : 'notion',
-    loadingNotion: true,
-    canPersist,
+    loadingNotion: !cached,
+    canPersist: cached ? Boolean(cached.canPersist) : canPersist,
     authRequired,
     passwordSource,
-    notion: {
-      configured: false,
-      hasToken: false,
-      source: notionSource,
-      tokenHint: '',
-      databases: {},
-      updatedAt: null
-    },
+    notion: cached
+      ? { ...cached, databases: { ...(cached.databases || {}) } }
+      : {
+          configured: false,
+          hasToken: false,
+          source: notionSource,
+          tokenHint: '',
+          databases: {},
+          updatedAt: null
+        },
     draftToken: '',
     showToken: false,
-    draftDatabases: {},
+    draftDatabases: cached ? { ...(cached.databases || {}) } : {},
+    draftDirty: false,
     testReport: null,
     testError: '',
     testing: false,
@@ -107,13 +116,15 @@ export function mountAccountPanel({
   const renderNotionTab = () => {
     const n = state.notion;
     const configuredCount = Object.values(state.draftDatabases).filter((v) => String(v || '').trim()).length;
-    const statusBadge = n.configured
-      ? n.source === 'runtime'
-        ? '页面已保存 · 直连启用中'
-        : '环境变量 · 直连启用中'
-      : state.canPersist
-        ? '未连接 · 当前使用云端持久化存储'
-        : '未连接 · 当前使用本地快照';
+    const statusBadge = state.loadingNotion
+      ? '正在同步集成配置…'
+      : n.configured
+        ? n.source === 'runtime'
+          ? '页面已保存 · 直连启用中'
+          : '环境变量 · 直连启用中'
+        : state.canPersist
+          ? '未连接 · 当前使用云端持久化存储'
+          : '未连接 · 当前使用本地快照';
 
     const persistWarningHtml = !state.canPersist
       ? `<div class="inline-alert"><strong>仅支持只读预览与测试：</strong>当前部署未挂载持久化存储（如 Cloudflare KV <code>WORKSHOP_KV</code>），无法把 Notion 凭据长期保存到云端；若使用本地 <code>node server.mjs</code> 则可直接保存。</div>`
@@ -376,12 +387,7 @@ export function mountAccountPanel({
       </div>
     `;
 
-    const bodyContent =
-      state.tab === 'notion'
-        ? state.loadingNotion
-          ? `<div style="padding:24px 0;color:var(--ink-muted);font-size:14px;">正在读取当前集成配置…</div>`
-          : renderNotionTab()
-        : renderPasswordTab();
+    const bodyContent = state.tab === 'notion' ? renderNotionTab() : renderPasswordTab();
 
     bodyEl.innerHTML = `${tabsHtml}${bodyContent}`;
 
@@ -478,7 +484,13 @@ export function mountAccountPanel({
     };
     state.draftToken = '';
     state.draftDatabases = { ...(state.notion.databases || {}) };
+    state.draftDirty = false;
     state.confirmDisconnect = false;
+    cachedNotionStatus = {
+      canPersist: Boolean(state.canPersist),
+      ...state.notion,
+      databases: { ...(state.notion.databases || {}) }
+    };
     showToast?.('已保存 Notion 连接配置，正在同步卡片数据…');
     renderModal();
     await onNotionUpdated?.(res.data);
@@ -509,7 +521,13 @@ export function mountAccountPanel({
     };
     state.draftToken = '';
     state.draftDatabases = { ...(state.notion.databases || {}) };
+    state.draftDirty = false;
     state.testReport = null;
+    cachedNotionStatus = {
+      canPersist: Boolean(state.canPersist),
+      ...state.notion,
+      databases: { ...(state.notion.databases || {}) }
+    };
     showToast?.('已断开页面内 Notion 连接');
     renderModal();
     await onNotionUpdated?.(res.data);
@@ -575,6 +593,7 @@ export function mountAccountPanel({
     if (state.tab === 'notion') {
       document.getElementById('acct-notion-token')?.addEventListener('input', (e) => {
         state.draftToken = e.target.value;
+        state.draftDirty = true;
       });
       document.getElementById('acct-toggle-token-vis')?.addEventListener('click', () => {
         state.showToken = !state.showToken;
@@ -583,6 +602,7 @@ export function mountAccountPanel({
       bodyEl.querySelectorAll('[data-notion-db]').forEach((input) => {
         input.addEventListener('input', (e) => {
           state.draftDatabases[e.target.dataset.notionDb] = e.target.value;
+          state.draftDirty = true;
         });
       });
       document.getElementById('acct-btn-test-notion')?.addEventListener('click', handleTestNotion);
@@ -646,8 +666,8 @@ export function mountAccountPanel({
     if (typeof isActive === 'function' && !isActive()) return;
     state.loadingNotion = false;
     if (res.ok && res.data) {
-      state.canPersist = Boolean(res.data.canPersist);
-      state.notion = {
+      const nextCanPersist = Boolean(res.data.canPersist);
+      const nextNotion = {
         configured: Boolean(res.data.configured),
         hasToken: Boolean(res.data.hasToken),
         source: res.data.source || 'none',
@@ -655,9 +675,23 @@ export function mountAccountPanel({
         databases: res.data.databases || {},
         updatedAt: res.data.updatedAt || null
       };
-      state.draftDatabases = { ...(state.notion.databases || {}) };
+      cachedNotionStatus = {
+        canPersist: nextCanPersist,
+        ...nextNotion,
+        databases: { ...(nextNotion.databases || {}) }
+      };
+      state.canPersist = nextCanPersist;
+      state.notion = nextNotion;
+      if (!state.draftDirty) {
+        state.draftDatabases = { ...(nextNotion.databases || {}) };
+      }
     }
+    const activeEl = document.activeElement;
+    const focusedId = activeEl && bodyEl.contains(activeEl) ? activeEl.id : '';
     renderModal();
+    if (focusedId) {
+      document.getElementById(focusedId)?.focus?.();
+    }
   });
 }
 

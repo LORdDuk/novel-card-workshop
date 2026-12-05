@@ -4,6 +4,14 @@ import { closeModal } from './sync-modal.js';
 
 export const UPDATE_CHECK_STORAGE_KEY = 'ha_workshop_update_check_v1';
 
+let cachedUpdateStatus = null;
+
+export function primeUpdateStatusCache(status) {
+  if (status && typeof status === 'object' && status.currentVersion) {
+    cachedUpdateStatus = { ...status };
+  }
+}
+
 const CHECK_INTERVALS = [
   { hours: 6, label: '每 6 小时' },
   { hours: 24, label: '每 24 小时' },
@@ -67,24 +75,62 @@ export function mountUpdatePanel({
   apiFetch,
   showToast,
   demoMode = false,
-  onUpdateBadgeChange
+  onUpdateBadgeChange,
+  initialAppVersion = '',
+  initialWorkspaceStorage = 'none',
+  initialCanPersist = false
 }) {
   const localCache = loadCachedUpdateState();
+  const initialCheckPrefs = {
+    autoCheckEnabled:
+      typeof localCache?.autoCheckEnabled === 'boolean' ? localCache.autoCheckEnabled : true,
+    checkIntervalHours: Number(localCache?.checkIntervalHours) || 24
+  };
+  const resolveFallbackEnv = (storage) => {
+    if (storage === 'cloudflare-d1' || storage === 'cloudflare-kv') return 'cloudflare';
+    if (storage === 'local-file') return 'local-node';
+    return 'serverless';
+  };
+  const hasInitialMeta = Boolean(
+    initialAppVersion || (initialWorkspaceStorage && initialWorkspaceStorage !== 'none')
+  );
+  const fallbackEnv = resolveFallbackEnv(initialWorkspaceStorage);
+  const initialStatus = cachedUpdateStatus
+    ? { ...cachedUpdateStatus }
+    : hasInitialMeta
+      ? {
+          currentVersion: initialAppVersion || '2.2.0',
+          repo: 'LORdDuk/novel-card-workshop',
+          environment: fallbackEnv,
+          canPersist: Boolean(initialCanPersist),
+          prefs: {
+            ...initialCheckPrefs,
+            autoApplyLocal: false,
+            autoApplyIntervalHours: 24
+          },
+          local: {
+            supported: fallbackEnv === 'local-node',
+            hasGit: false,
+            canSelfUpdate: false
+          },
+          cloudflare: {
+            supported: fallbackEnv === 'cloudflare',
+            hasDeployHook: false
+          }
+        }
+      : null;
+
   const state = {
-    loading: true,
+    loading: !initialStatus,
     checking: false,
     applyingLocal: false,
     applyingCf: false,
     savingConfig: false,
     restarting: false,
     error: '',
-    status: null,
+    status: initialStatus,
     release: localCache?.release || null,
-    localCheckPrefs: {
-      autoCheckEnabled:
-        typeof localCache?.autoCheckEnabled === 'boolean' ? localCache.autoCheckEnabled : true,
-      checkIntervalHours: Number(localCache?.checkIntervalHours) || 24
-    },
+    localCheckPrefs: initialCheckPrefs,
     hookInput: '',
     hookError: ''
   };
@@ -93,7 +139,7 @@ export function mountUpdatePanel({
     if (!footEl || (typeof isActive === 'function' && !isActive())) return;
     footEl.innerHTML = `
       <span class="modal-foot-hint">支持本机 / Docker 备份更新与 Cloudflare Deploy Hook 一键触发</span>
-      <button type="button" class="btn btn-primary" id="btn-update-done">完成</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-update-done">完成</button>
     `;
     document.getElementById('btn-update-done')?.addEventListener('click', closeFn);
   };
@@ -121,6 +167,7 @@ export function mountUpdatePanel({
     if (!state.status?.canPersist) {
       if (state.status?.prefs) {
         state.status.prefs = { ...state.status.prefs, ...patch };
+        primeUpdateStatusCache(state.status);
       }
       render();
       if (toastMsg) showToast?.(toastMsg);
@@ -139,6 +186,7 @@ export function mountUpdatePanel({
         showToast?.(res.data?.error || '保存更新设置失败', true);
       } else {
         state.status = { ...(state.status || {}), ...res.data };
+        primeUpdateStatusCache(state.status);
         if (toastMsg) showToast?.(toastMsg);
       }
     } catch {
@@ -152,11 +200,13 @@ export function mountUpdatePanel({
   const loadStatus = async ({ check = false, force = false } = {}) => {
     if (check) {
       state.checking = true;
-    } else {
+    } else if (!state.status) {
       state.loading = true;
     }
     state.error = '';
-    render();
+    if (check || !state.status) {
+      render();
+    }
 
     try {
       const qs = check ? (force ? '?check=1&force=1' : '?check=1') : '';
@@ -167,6 +217,7 @@ export function mountUpdatePanel({
         state.error = res.data?.error || '获取版本信息失败';
       } else {
         state.status = res.data;
+        primeUpdateStatusCache(res.data);
         if (res.data.release) {
           state.release = res.data.release;
           if (res.data.release.ok) {
@@ -593,6 +644,7 @@ export function mountUpdatePanel({
           showToast?.(state.hookError, true);
         } else {
           state.status = { ...(state.status || {}), ...res.data };
+          primeUpdateStatusCache(state.status);
           state.hookInput = '';
           showToast?.('Deploy Hook 已使用 AES-256-GCM 加密保存');
         }
@@ -615,6 +667,7 @@ export function mountUpdatePanel({
         if (typeof isActive === 'function' && !isActive()) return;
         if (res.ok) {
           state.status = { ...(state.status || {}), ...res.data };
+          primeUpdateStatusCache(state.status);
           state.hookInput = '';
           state.hookError = '';
           showToast?.('已清除已保存的 Deploy Hook');

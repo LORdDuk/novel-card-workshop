@@ -9,7 +9,9 @@ let lastFocusedBeforeModal = null;
 
 export function closeModal() {
   const backdrop = document.getElementById('modal-backdrop');
+  const panel = backdrop?.querySelector('.modal-panel');
   const subbar = document.getElementById('modal-subbar');
+  panel?.classList.remove('is-settings-modal');
   if (subbar) {
     subbar.innerHTML = '';
     subbar.classList.add('hidden');
@@ -25,14 +27,16 @@ export function closeModal() {
   lastFocusedBeforeModal = null;
 }
 
-export function setupModalShell(titleText) {
+export function setupModalShell(titleText, options = {}) {
   lastFocusedBeforeModal = document.activeElement;
   const backdrop = document.getElementById('modal-backdrop');
+  const panel = backdrop?.querySelector('.modal-panel');
   const titleEl = document.getElementById('modal-title');
   const subbarEl = document.getElementById('modal-subbar');
   const bodyEl = document.getElementById('modal-body');
   const footEl = document.getElementById('modal-foot');
 
+  panel?.classList.toggle('is-settings-modal', Boolean(options?.isSettings));
   titleEl.textContent = titleText;
   if (subbarEl) {
     subbarEl.innerHTML = '';
@@ -358,19 +362,15 @@ export function mountDictionaryPanel({
       自由维护属于新作的书名与案头印章、界域、卷次、世界线，以及创作时不想误用的避用词清单（每行一条，留空即不启用）。
     </p>
     <div class="form-field">
-      <label for="dict-project-title">工作台书名（自动带《》，书架印章自动取首字）</label>
-      <div class="book-title-input-wrap">
-        <span class="book-title-mark" aria-hidden="true">《</span>
-        <input
-          id="dict-project-title"
-          type="text"
-          class="book-title-input"
-          autocomplete="off"
-          placeholder="例如：星海孤舟…"
-          value="${escapeHtml(stripBookTitleMarks(projectTitle || ''))}"
-        />
-        <span class="book-title-mark" aria-hidden="true">》</span>
-      </div>
+      <label for="dict-project-title">工作台书名（项目展示时自动加书名号，书架印章取首字）</label>
+      <input
+        id="dict-project-title"
+        type="text"
+        class="input-control"
+        autocomplete="off"
+        placeholder="例如：星海孤舟…"
+        value="${escapeHtml(stripBookTitleMarks(projectTitle || ''))}"
+      />
     </div>
     <div class="form-field">
       <label for="dict-realms">世界 / 界域选项（每行一个）</label>

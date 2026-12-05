@@ -69,7 +69,11 @@ import { renderCardDetailView } from './views/card-detail.js';
 import { openSettingsModal } from './components/settings-modal.js';
 import { openGlobalSearchModal } from './components/search-modal.js';
 import { openProjectModal, openSyncModal } from './components/sync-modal.js';
-import { loadCachedUpdateState, saveCachedUpdateState } from './components/update-modal.js';
+import {
+  loadCachedUpdateState,
+  primeUpdateStatusCache,
+  saveCachedUpdateState
+} from './components/update-modal.js';
 import { deleteMediaFile, openImageLightbox, uploadMediaFile } from './utils/media.js';
 
 const SIDEBAR_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
@@ -246,6 +250,7 @@ async function checkForUpdatesInBackground() {
     if (!statusRes.ok || !statusRes.data) return;
 
     const info = statusRes.data;
+    primeUpdateStatusCache(info);
     const prefs = info.prefs || { autoCheckEnabled: true, checkIntervalHours: 24 };
     if (typeof cached?.autoCheckEnabled === 'boolean' && !cached.autoCheckEnabled) return;
     if (!prefs.autoCheckEnabled) return;
@@ -1390,6 +1395,9 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
       demoMode: appState.demoMode,
       apiFetch,
       showToast,
+      initialAppVersion: appState.appVersion || '',
+      initialWorkspaceStorage: appState.workspaceStorage || 'none',
+      initialCanPersist: Boolean(appState.canPersist),
       onUpdateBadgeChange: (hasUpdate) => {
         appState.updateAvailable = Boolean(hasUpdate);
         renderUpdateIndicatorDot();

@@ -303,7 +303,7 @@ export function openSettingsModal({
   getUpdateProps,
   onTabChanged
 }) {
-  const { subbarEl, bodyEl, footEl, closeModal: closeFn } = setupModalShell('设置');
+  const { subbarEl, bodyEl, footEl, closeModal: closeFn } = setupModalShell('设置', { isSettings: true });
   const validTabIds = new Set(SETTINGS_TABS.map((t) => t.id));
   let activeTab = validTabIds.has(initialTab) ? initialTab : 'dictionary';
   let mountSeq = 0;

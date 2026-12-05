@@ -251,4 +251,29 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(updateModalJs, /btn-update-cf-apply/);
     assert.match(updateModalJs, /update-autoapply-toggle/);
   });
+
+  it('prevents settings modal tab flicker and renders dictionary title without guillemet marks', () => {
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.modal-panel\.is-settings-modal\s*\{[^}]*height:\s*min\(680px,\s*86svh\);/s);
+    assert.match(css, /\.modal-panel\.is-settings-modal\s+\.panel-body\s*\{[^}]*scrollbar-gutter:\s*stable;/s);
+
+    const settingsJs = readText('public/js/components/settings-modal.js');
+    assert.match(settingsJs, /setupModalShell\('设置',\s*\{\s*isSettings:\s*true\s*\}\)/);
+
+    const syncModalJs = readText('public/js/components/sync-modal.js');
+    assert.match(syncModalJs, /panel\?\.classList\.remove\('is-settings-modal'\)/);
+    const dictSection = syncModalJs.match(/export function mountDictionaryPanel[\s\S]*?export function openDictionaryModal/)?.[0] || '';
+    assert.match(dictSection, /id="dict-project-title"[\s\S]*?class="input-control"/);
+    assert.match(dictSection, /stripBookTitleMarks\(/);
+    assert.doesNotMatch(dictSection, /book-title-mark/);
+
+    const accountModalJs = readText('public/js/components/account-modal.js');
+    assert.match(accountModalJs, /let cachedNotionStatus = null;/);
+    assert.doesNotMatch(accountModalJs, /正在读取当前集成配置…/);
+
+    const updateModalJs = readText('public/js/components/update-modal.js');
+    assert.match(updateModalJs, /export function primeUpdateStatusCache\(/);
+    assert.match(updateModalJs, /let cachedUpdateStatus = null;/);
+    assert.match(updateModalJs, /class="btn btn-sm btn-primary" id="btn-update-done"/);
+  });
 });
