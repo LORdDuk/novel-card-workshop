@@ -2,14 +2,18 @@
  * 本地预览与静态托管 Node.js 24 服务器（零外部依赖，默认监听 127.0.0.1:4173）
  */
 
+import { spawn } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLocalUpdater, isManagedRuntime } from './lib/local-updater.mjs';
 import { detectImageMime } from './lib/media-store.mjs';
 import { handleApiRequest } from './lib/router.mjs';
+import { createEmptyRuntimeConfig } from './lib/runtime-config.mjs';
 import { createEmptySnapshot } from './lib/schema.mjs';
 import { buildSecurityHeaders } from './lib/security.mjs';
+import { APP_VERSION, checkLatestRelease, normalizeUpdatePrefs } from './lib/updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -265,12 +269,20 @@ function createLocalMediaStore(dirPath) {
   };
 }
 
-export async function createWorkshopServer(customEnv = null) {
+export async function createWorkshopServer(customEnv = null, serverOptions = {}) {
   const env = customEnv || (await loadDotEnvLocal());
   const paths = resolveServerPaths(env);
   const runtimeConfigStore = createLocalJsonStore(paths.localConfigPath);
   const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, { kind: 'local-file' });
   const mediaStore = createLocalMediaStore(paths.localMediaDir);
+  const localUpdater =
+    serverOptions.localUpdater ||
+    createLocalUpdater({
+      repoDir: __dirname,
+      dataDir: paths.dataDir,
+      env,
+      onRequestRestart: serverOptions.onRequestRestart || null
+    });
 
   return http.createServer(async (req, res) => {
     const host = req.headers.host || '127.0.0.1';
@@ -284,7 +296,8 @@ export async function createWorkshopServer(customEnv = null) {
           saveLocalPatch: (patch) => saveLocalPatch(patch, paths),
           runtimeConfigStore,
           workspaceStore,
-          mediaStore
+          mediaStore,
+          localUpdater
         });
         await sendWebResponse(res, webRes);
       } catch (err) {
@@ -304,9 +317,124 @@ if (isEntry) {
   const cliEnv = await loadDotEnvLocal();
   const port = Number(cliEnv.PORT) || 4173;
   const host = cliEnv.HOST || '127.0.0.1';
-  const server = await createWorkshopServer(cliEnv);
+  const entryPaths = resolveServerPaths(cliEnv);
+  const entryConfigStore = createLocalJsonStore(entryPaths.localConfigPath);
+
+  const relaunchDelay = Number(cliEnv.WORKSHOP_RELAUNCH_DELAY_MS) || 0;
+  if (relaunchDelay > 0) {
+    await new Promise((r) => setTimeout(r, relaunchDelay));
+  }
+
+  let serverRef = null;
+  let restartScheduled = false;
+  const scheduleGracefulRestart = () => {
+    if (restartScheduled) return;
+    restartScheduled = true;
+    const timer = setTimeout(() => {
+      const finish = () => {
+        if (isManagedRuntime(cliEnv)) {
+          process.exit(0);
+          return;
+        }
+        try {
+          const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+            cwd: __dirname,
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+            env: {
+              ...process.env,
+              WORKSHOP_RELAUNCH_DELAY_MS: '600'
+            }
+          });
+          child.unref();
+        } catch {
+          // ignore spawn failures cleanly
+        }
+        process.exit(0);
+      };
+
+      if (serverRef && typeof serverRef.close === 'function') {
+        serverRef.close(() => finish());
+        setTimeout(finish, 2000).unref();
+      } else {
+        finish();
+      }
+    }, 800);
+    if (typeof timer.unref === 'function') timer.unref();
+  };
+
+  const backgroundUpdater = createLocalUpdater({
+    repoDir: __dirname,
+    dataDir: entryPaths.dataDir,
+    env: cliEnv,
+    onRequestRestart: scheduleGracefulRestart
+  });
+
+  const runScheduledAutoUpdateCheck = async () => {
+    try {
+      const cfg = (await entryConfigStore.get()) || createEmptyRuntimeConfig();
+      const upd = cfg.update && typeof cfg.update === 'object' ? cfg.update : {};
+      const prefs = normalizeUpdatePrefs(upd);
+      if (!prefs.autoApplyLocal) return;
+
+      const lastCheckMs = upd.lastAutoUpdateCheckAt ? Date.parse(upd.lastAutoUpdateCheckAt) : 0;
+      const intervalMs = Math.max(1, prefs.autoApplyIntervalHours) * 3600 * 1000;
+      if (lastCheckMs && Date.now() - lastCheckMs < intervalMs) return;
+
+      const checkedAt = new Date().toISOString();
+      const repo = String(cliEnv.WORKSHOP_UPDATE_REPO || '').trim() || undefined;
+      const release = await checkLatestRelease({
+        ...(repo ? { repo } : {}),
+        currentVersion: APP_VERSION,
+        force: true
+      });
+      if (!release.ok || !release.hasUpdate) {
+        await entryConfigStore.put({
+          ...cfg,
+          version: 1,
+          update: { ...upd, ...prefs, lastAutoUpdateCheckAt: checkedAt }
+        });
+        return;
+      }
+
+      const result = await backgroundUpdater.applyUpdate({ runTests: true, restart: true });
+      await entryConfigStore.put({
+        ...cfg,
+        version: 1,
+        update: {
+          ...upd,
+          ...prefs,
+          lastAutoUpdateCheckAt: checkedAt,
+          lastLocalUpdateAt: new Date().toISOString(),
+          lastLocalUpdateResult: {
+            ok: Boolean(result.ok),
+            updated: Boolean(result.updated),
+            rolledBack: Boolean(result.rolledBack),
+            prevShort: result.prevShort || '',
+            nextShort: result.nextShort || '',
+            newVersion: result.newVersion || null,
+            message: result.message || '',
+            error: result.error || ''
+          }
+        }
+      });
+    } catch {
+      // 静默忽略后台定时检查异常，避免影响主写作服务
+    }
+  };
+
+  const server = await createWorkshopServer(cliEnv, {
+    localUpdater: backgroundUpdater,
+    onRequestRestart: scheduleGracefulRestart
+  });
+  serverRef = server;
+
+  const autoTimer = setInterval(runScheduledAutoUpdateCheck, 15 * 60 * 1000);
+  if (typeof autoTimer.unref === 'function') autoTimer.unref();
+
   server.listen(port, host, () => {
-    console.log(`\n🎴 卡片工坊已就绪：`);
+    console.log(`\n🎴 卡片工坊已就绪（v${APP_VERSION}）：`);
     console.log(`   - 纯净空库：http://${host}:${port}/`);
     console.log(`   - 演示沙盒：http://${host}:${port}/?demo=1\n`);
   });

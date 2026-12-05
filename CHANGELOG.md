@@ -2,6 +2,15 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.2.0 — 统一更新中心（本地自动备份升级、Docker 与 Cloudflare GitHub 自动/手动更新）（2026-12-05）
+- **新增「设置 → 版本与更新」页签（[update-modal.js](./public/js/components/update-modal.js)、[settings-modal.js](./public/js/components/settings-modal.js)、[updater.mjs](./lib/updater.mjs)）**：
+  - 自动识别运行环境（本地 Node 服务 / Docker 容器 / Cloudflare Workers），定期或手动对比 GitHub Releases 最新版本，发现新版时在左下角「设置」旁展示小红点提示并支持查看发行说明。
+- **本地 / 自建服务器安全原子更新与定时自动更新（[local-updater.mjs](./lib/local-updater.mjs)、[server.mjs](./server.mjs)、[scripts/update.mjs](./scripts/update.mjs)）**：
+  - 点击「立即拉取更新并重启」或运行 `npm run update`，自动备份 `data/` 内工作区与配置至 `data/backups/pre-update-*`，执行 `git pull --ff-only` 并运行全套 `npm test`（失败则自动 `git reset --hard` 回滚），通过后平滑重启生效；提供「开启后台定时自动更新」开关与 `6h / 12h / 24h / 每周` 检查周期（默认关闭，仅由用户主动开启）。
+- **Cloudflare Workers 自动 / 手动拉取 GitHub 更新（[scripts/cf-deploy.mjs](./scripts/cf-deploy.mjs)、[router.mjs](./lib/router.mjs)）**：
+  - 支持在设置中以 `AES-256-GCM` 加密保存严格校验 `api.cloudflare.com` 白名单的 **Deploy Hook URL**，点击「立即触发 Cloudflare 更新」即可通知 CF 重新拉取最新 GitHub 代码构建。
+  - 新增零外部依赖部署合成脚本 `npm run deploy:cf`（`node scripts/cf-deploy.mjs`），配合 **Cloudflare Workers Builds** 读取加密构建变量注入 `WORKSHOP_KV` / `WORKSHOP_DB` / `WORKSHOP_R2` 与自定义域名，做到公开仓库零敏感泄漏同时支持 push 自动部署。
+
 ## v2.1.3 — 修复下拉框文字垂直居中与增强卡片画布层级辨识度（2026-12-05）
 - **修复全站 `<select>` 下拉框文字与箭头垂直居上偏移（[workshop.css](./public/styles/workshop.css)）**：为 `.filter-select`（总览快速新建「角色」选择器、画廊筛选栏、图谱工具栏）与 `.select-control`（详情页编辑字段与自动同步单位选择）设置对称垂直内边距与匹配行高（`padding: 8px 12px; line-height: 22px;`），同时统一下拉选择器字体规格，使「角色 ▼」与邻近「+ 新建 / 同步」按钮严格中心对齐且无重复箭头。
 - **拉大卡片与画布明度反差并补充类别识别色带（[workshop.css](./public/styles/workshop.css)、[overview.js](./public/js/views/overview.js)、[gallery.js](./public/js/views/gallery.js)、[appearance.js](./public/js/core/appearance.js)）**：

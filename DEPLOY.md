@@ -105,4 +105,35 @@ docker compose up -d
 
 如需升级代码，拉取新版后执行 `docker compose restart`，`/app/data` 卷中的书目、词典与图片文件均会自动保留。
 
+---
+
+## 五、手动与自动更新指南（本地 / Docker / Cloudflare）
+
+自 **`v2.2.0`** 起，工坊在左下角「**设置 → 版本与更新**」内置跨环境更新中心，后台定期对比 GitHub Releases 最新正式版本并在发现新版时于「设置」旁点亮提醒圆点。
+
+### 1. 本机 / 自建服务器（Git 克隆部署）
+- **网页端手动更新**：打开「设置 → 版本与更新」，点击 **「立即拉取更新并重启」**；服务端会自动把 `data/` 数据备份至 `data/backups/pre-update-*`、拉取最新代码并跑通全套 `npm test`（若失败自动回滚），确认无误后自动平滑重启。
+- **网页端定时自动更新**：默认关闭；可在设置中打开 **「开启后台定时自动更新」** 并选择 `6 小时 / 12 小时 / 24 小时 / 每周` 周期。若希望在公网服务器锁定禁止网页端自更新，可设置环境变量 `DISABLE_SELF_UPDATE=1`。
+- **命令行更新**：也可在仓库目录运行 `npm run update`（或 `npm run update -- --check` 仅检查）。
+
+### 2. Docker Compose（NAS / VPS）
+- 数据通过独立卷持久化于 `/app/data`，代码镜像或挂载源码互不干扰。
+- **通过源码目录挂载升级**：直接执行 `git pull && docker compose up -d --build`；若容器中带有 `.git` 且挂载了仓库，网页端拉取通过测试后容器以退出码 `0` 结束并由 `restart: unless-stopped` 自动拉起。
+
+### 3. Cloudflare Workers 自动与手动拉取 GitHub 更新
+由于公开仓库中的 `wrangler.jsonc` 不含你的私有账号与 KV / D1 / R2 ID，直接让 Cloudflare 运行默认 `wrangler deploy` 会清空后台已绑定的存储。请使用内置的构建合成脚本 `scripts/cf-deploy.mjs` 实现**零泄漏全自动持续部署**：
+
+1. **开启 Push 自动更新（Workers Builds）**：
+   - 登录 Cloudflare Dashboard → 进入你的 Worker → **Settings → Builds** → 点击 **Connect** 关联你的 GitHub 仓库与 `main` 分支。
+   - **Deploy command** 设为：`node scripts/cf-deploy.mjs`（构建目录留空或指向子目录）。
+   - 在 **Build variables（建议对敏感 ID 启用 Encrypt）** 中配置：
+     - `CF_ACCOUNT_ID`：你的 Cloudflare Account ID
+     - `CF_KV_ID`：`WORKSHOP_KV` 命名空间 ID
+     - `CF_D1_ID`：`WORKSHOP_DB` 数据库 UUID（以及可选 `CF_D1_NAME`）
+     - `CF_R2_BUCKET`：`WORKSHOP_R2` 私有存储桶名称
+     - `CF_CUSTOM_DOMAIN`：你的自定义域名（如 `novel.example.com`）
+   - 此后每次 `git push` 或 Fork 同步，Cloudflare 都会在边缘构建机自动合成完整绑定、保留已有 Secrets（`--keep-vars`）并部署上线。
+2. **页面内一键手动触发**：
+   - 在同一个 **Settings → Builds** 页面新增一条 **Deploy Hook**，将生成的 URL（仅允许 `https://api.cloudflare.com/...`）粘贴进工坊「**设置 → 版本与更新**」，由工坊用 `AES-256-GCM` 加密保存后，随时点击 **「立即触发 Cloudflare 更新」** 即可远程通知 CF 重拉构建。
+
 > 注：Vercel / Netlify 无服务器函数默认不含 `WORKSHOP_KV` 绑定，因此推荐直接在环境变量配置 Notion 或优先选用 **Cloudflare Workers / Pages + KV** 或 **Docker Compose**。

@@ -236,4 +236,19 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(overviewJs, /class="overview-deck-tile(?:\s+is-empty)?"\s+data-deck=/);
     assert.match(galleryJs, /data-deck="\$\{escapeHtml\(typeDef\.key\)\}"/);
   });
+
+  it('adds version & update tab in unified settings and update badge in sidebar', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="settings-update-dot"/);
+
+    const settingsJs = readText('public/js/components/settings-modal.js');
+    assert.match(settingsJs, /id:\s*'update'/);
+    assert.match(settingsJs, /mountUpdatePanel/);
+
+    const updateModalJs = readText('public/js/components/update-modal.js');
+    assert.match(updateModalJs, /btn-update-check/);
+    assert.match(updateModalJs, /btn-update-local-apply/);
+    assert.match(updateModalJs, /btn-update-cf-apply/);
+    assert.match(updateModalJs, /update-autoapply-toggle/);
+  });
 });

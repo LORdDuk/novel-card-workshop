@@ -12,12 +12,14 @@ import { escapeHtml } from '../utils/dom.js';
 import { mountAccountPanel } from './account-modal.js';
 import { mountAppearancePanel } from './appearance-modal.js';
 import { closeModal, mountDictionaryPanel, setupModalShell } from './sync-modal.js';
+import { mountUpdatePanel } from './update-modal.js';
 
 export const SETTINGS_TABS = [
   { id: 'dictionary', label: '词典与规则' },
   { id: 'appearance', label: '外观与字体' },
   { id: 'account', label: '账户与集成' },
-  { id: 'autosync', label: '自动同步' }
+  { id: 'autosync', label: '自动同步' },
+  { id: 'update', label: '版本与更新' }
 ];
 
 function formatClockTime(tsOrIso) {
@@ -298,6 +300,7 @@ export function openSettingsModal({
   getAppearanceProps,
   getAccountProps,
   getAutoSyncProps,
+  getUpdateProps,
   onTabChanged
 }) {
   const { subbarEl, bodyEl, footEl, closeModal: closeFn } = setupModalShell('设置');
@@ -363,6 +366,9 @@ export function openSettingsModal({
     } else if (activeTab === 'autosync') {
       const props = getAutoSyncProps?.() || {};
       mountAutoSyncPanel({ ...props, bodyEl, footEl, closeModal: closeFn, isActive });
+    } else if (activeTab === 'update') {
+      const props = getUpdateProps?.() || {};
+      mountUpdatePanel({ ...props, bodyEl, footEl, closeModal: closeFn, isActive });
     }
   };
 

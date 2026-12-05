@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-60%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="60 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-67%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="67 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.1.3"><img src="https://img.shields.io/badge/Release-v2.1.3-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.1.3" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.2.0" /></a>
 </p>
 
 <p>
@@ -110,7 +110,7 @@
 
 ## 外观与设置
 
-在侧栏左下角点击「**设置**」即可在一个弹窗内统一切换四大功能设置页签：
+在侧栏左下角点击「**设置**」即可在一个弹窗内统一切换五大功能设置页签：
 
 | 设置分类 | 内置能力 |
 | :--- | :--- |
@@ -118,6 +118,7 @@
 | **外观与字体** | 支持「全局通用」与「仅当前书目」独立换肤：**9 款 WCAG AA 对比度达标配色**（生宣朱砂 / 羊皮旧卷 / 豆沙护眼 / 霜雪青灰 / 蔷薇晨雾 / 炭墨夜读 / 暮林深翠 / 极夜深蓝 / 暮色松烟）、**5 种纯 CSS 底纹**、**6 套写作字体**（Google 基础字体与扩展字体均采用非阻塞按需异步加载）与 **3 档字号** |
 | **账户与集成** | 页面内修改访问口令（`PBKDF2-SHA256` 单向哈希 + 一键生成 20 位强口令），或直连 Notion Integration Token 与 7 个数据库（`AES-256-GCM` 加密保存，支持逐库实时测试连接） |
 | **自动同步** | 随时开关自动保存/同步；提供 **修改后立即保存（实时）**、`30s`、`1min`、`5min`、`15min`、`30min`、`1h` 预设与 **5 秒 – 24 小时手动自定义间隔**；本地与 Docker 部署默认自动开启「修改后立即保存」，Cloudflare 云端默认 `30s`（D1 用户可一键切为实时） |
+| **版本与更新** | 自动对比 GitHub Releases 并在侧栏「设置」旁提示新版本；支持**本地 / Docker 备份 → 拉取 → 全套测试校验 → 失败自动回滚 → 平滑重启**与定时自动更新开关，以及加密保存 **Cloudflare Deploy Hook** 手动触发云端重建（或配合 `node scripts/cf-deploy.mjs` 实现 Cloudflare Workers Builds 自动拉取部署） |
 
 ---
 
@@ -133,7 +134,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.1.3.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.2.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -155,7 +156,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 12 个套件、60 项断言）
+# 等价于 node --test test/*.test.mjs（共 13 个套件、67 项断言）
 ```
 
 ---

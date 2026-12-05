@@ -5,7 +5,9 @@ data/sync-patches/
 data/.workshop-config.local.json
 data/.workshop-workspace.local.json
 data/media/
+data/backups/
 .wrangler/
+.wrangler.*.tmp.jsonc
 node_modules/
 .DS_Store
 Thumbs.db

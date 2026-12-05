@@ -69,6 +69,7 @@ import { renderCardDetailView } from './views/card-detail.js';
 import { openSettingsModal } from './components/settings-modal.js';
 import { openGlobalSearchModal } from './components/search-modal.js';
 import { openProjectModal, openSyncModal } from './components/sync-modal.js';
+import { loadCachedUpdateState, saveCachedUpdateState } from './components/update-modal.js';
 import { deleteMediaFile, openImageLightbox, uploadMediaFile } from './utils/media.js';
 
 const SIDEBAR_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
@@ -146,6 +147,8 @@ const appState = {
   cloudConflictWorkspace: null,
   cloudLastSyncedProjectMap: {},
   autoSync: { ...DEFAULT_AUTO_SYNC_PREFS },
+  appVersion: null,
+  updateAvailable: false,
   lastSettingsTab: 'dictionary',
   passwordSource: 'none',
   notionSource: 'none',
@@ -222,6 +225,55 @@ function applyServerCapabilities(data) {
   appState.passwordSource = data.passwordSource || appState.passwordSource;
   appState.notionSource = data.notionSource || appState.notionSource;
   appState.liveNotionMode = data.mode === 'notion-live';
+  if (data.appVersion) appState.appVersion = data.appVersion;
+}
+
+function renderUpdateIndicatorDot() {
+  const dotEl = document.getElementById('settings-update-dot');
+  if (!dotEl) return;
+  dotEl.classList.toggle('hidden', !appState.updateAvailable);
+}
+
+async function checkForUpdatesInBackground() {
+  try {
+    const cached = loadCachedUpdateState();
+    if (cached && cached.currentVersion === appState.appVersion && cached.release?.ok) {
+      appState.updateAvailable = Boolean(cached.release.hasUpdate);
+      renderUpdateIndicatorDot();
+    }
+
+    const statusRes = await apiFetch('./api/update/status', { method: 'GET' });
+    if (!statusRes.ok || !statusRes.data) return;
+
+    const info = statusRes.data;
+    const prefs = info.prefs || { autoCheckEnabled: true, checkIntervalHours: 24 };
+    if (typeof cached?.autoCheckEnabled === 'boolean' && !cached.autoCheckEnabled) return;
+    if (!prefs.autoCheckEnabled) return;
+
+    const intervalHours = cached?.checkIntervalHours || prefs.checkIntervalHours || 24;
+    const intervalMs = Math.max(1, Number(intervalHours)) * 3600 * 1000;
+    const lastCheckedMs = cached?.checkedAt ? Date.parse(cached.checkedAt) : 0;
+    const sameVer = !cached?.currentVersion || cached.currentVersion === info.currentVersion;
+    if (sameVer && lastCheckedMs && Date.now() - lastCheckedMs < intervalMs) {
+      return;
+    }
+
+    const checkRes = await apiFetch('./api/update/status?check=1', { method: 'GET' });
+    if (!checkRes.ok || !checkRes.data?.release?.ok) return;
+    const rel = checkRes.data.release;
+    saveCachedUpdateState({
+      ...loadCachedUpdateState(),
+      autoCheckEnabled: prefs.autoCheckEnabled,
+      checkIntervalHours: prefs.checkIntervalHours,
+      currentVersion: checkRes.data.currentVersion,
+      checkedAt: rel.checkedAt || new Date().toISOString(),
+      release: rel
+    });
+    appState.updateAvailable = Boolean(rel.hasUpdate);
+    renderUpdateIndicatorDot();
+  } catch {
+    // 后台静默检查异常不影响主流程
+  }
 }
 
 function recordSyncedProjectMapFromPayload(workspacePayload) {
@@ -1333,6 +1385,15 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
       showToast,
       onChangeAutoSync: (nextPrefs) => applyAutoSyncPrefsChange(nextPrefs),
       onSyncNow: () => flushCloudWorkspaceSave({ manualToast: true })
+    }),
+    getUpdateProps: () => ({
+      demoMode: appState.demoMode,
+      apiFetch,
+      showToast,
+      onUpdateBadgeChange: (hasUpdate) => {
+        appState.updateAvailable = Boolean(hasUpdate);
+        renderUpdateIndicatorDot();
+      }
     })
   });
 }
@@ -1802,6 +1863,12 @@ async function initWorkspace() {
     appState.activeView = 'projects';
   }
   renderWorkspace();
+
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(() => checkForUpdatesInBackground(), { timeout: 2500 });
+  } else {
+    window.setTimeout(() => checkForUpdatesInBackground(), 1200);
+  }
 
   if (startupConflictToast) {
     showToast('检测到云端与本机存在未同步冲突，请点击左下角状态栏处理', true);
