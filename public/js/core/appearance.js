@@ -360,10 +360,14 @@ export function applyAppearanceToDocument(prefs, doc) {
   root.dataset.font = normalized.font;
   root.dataset.fontSize = normalized.fontSize;
 
+  const preset = getThemePreset(normalized.theme);
   const themeMeta = targetDoc.querySelector?.('meta[name="theme-color"]');
   if (themeMeta) {
-    const preset = getThemePreset(normalized.theme);
     themeMeta.setAttribute('content', preset.themeColor);
+  }
+  const iosStatusMeta = targetDoc.querySelector?.('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (iosStatusMeta) {
+    iosStatusMeta.setAttribute('content', preset.group === 'dark' ? 'black' : 'default');
   }
 
   ensureFontStylesheet(normalized.font, targetDoc);

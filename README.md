@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-77%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="77 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-82%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="82 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.2.2"><img src="https://img.shields.io/badge/Release-v2.2.2-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.2.2" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/Release-v2.3.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.3.0" /></a>
 </p>
 
 <p>
@@ -42,7 +42,7 @@
 - **双面立场 + 双轨排章 + 伏笔账本**：把角色「表面阵营」与「实际阵营」结构拆开、将「读者阅读拍序」与「世界真实时间锚点」解耦，并实时预警未指定回收节拍的剧情伏笔与 0 关联孤立卡片。
 - **零构建、零 `npm` 依赖**：前端纯原生 ES Modules + CSS Variables，服务端基于 Node.js >= 20 / Web Standard API 编写，无需 `npm install` 或打包构建即可直接启动、二次修改或全站托管。
 - **多书完全隔离 + 私有立绘/插画图库**：按书目隔离全部卡片、界域词典、避讳词库、书籍封面与专属皮肤；卡片内嵌角色立绘、卡片题图与多图插画集，客户端先经 Canvas 压缩为 **WebP** 后存入受鉴权保护的私有 R2 或本地 `data/media/`。
-- **本地、Docker 与 Cloudflare 一体化**：支持本机 `node server.mjs`、`docker compose up -d`（`DATA_DIR` 卷持久化），以及 **Cloudflare Workers + D1 按书分行主库 + 私有 R2 + KV 无损迁移**（并支持可选直连 Notion）。
+- **本地、Docker 与 Cloudflare 一体化 + 桌面/手机可安装 PWA**：支持本机 `node server.mjs`、`docker compose up -d`（`DATA_DIR` 卷持久化），以及 **Cloudflare Workers + D1 按书分行主库 + 私有 R2 + KV 无损迁移**；支持直接作为独立 **PWA** 添加至桌面或手机主屏幕，搭配移动端右下角悬浮**「闪念速记」**抽屉随手查设定与记灵感（离线外壳缓存绝不碰 `/api/*` 与私有设定）。
 
 ---
 
@@ -106,6 +106,12 @@
 - **角色立绘、卡片题图与多图插画集**：每张卡片均可上传主形象照与多张带图注参考图集；前端压缩为高清 **WebP** 后上传，点击即可全屏 **Lightbox** 大图浏览，删书或删卡时自动同步清理孤立媒体文件。
 - **纯净空库起笔 + 演示沙盒**：默认真实本地库从 **0 张卡片**开始；随时可通过 `/?demo=1` 体验纯内存运行的虚构示例《潮汐纪事》（28 张演示卡），也可通过 [`examples/sample-tide-chronicle.json`](./examples/sample-tide-chronicle.json) 一键导入改写。
 
+### 4. 可安装桌面 / 手机 PWA 与移动端闪念速记
+
+- **一键添加到桌面 / 主屏幕**：内置标准 PWA 清单（`site.webmanifest`）与 `192×192` / `512×512` / Maskable 安全区图标；桌面 Chrome / Edge（或在「设置 → 版本与更新」面板点击按钮）及手机端可安装为无地址栏独立应用，并支持长按图标呼出 **闪念速记**、**搜索卡片**、**全部项目** 快捷方式。
+- **零隐私泄露的离线外壳**：[`public/sw.js`](./public/sw.js) 仅对同源静态页面与前端代码实施 **Network-First（联网优先拉新，离线自动兜底）**，严格绕过并永不缓存任何 `/api/*` 与私有媒体；断网时仍可翻看本机缓存卡片并速记草稿，联网自动续传。
+- **移动端搜索与悬浮速记抽屉**：窄屏顶栏内置一键搜索按钮，右下角常驻朱砂纸墨悬浮 **「速记」** 按钮（桌面端按 `Alt + N` 或访问 `?quick=1` 直达），支持 7 类卡片胶囊切换、避讳词柔和预警、「保存并继续记」连记与一键跳转编辑详情。
+
 ---
 
 ## 外观与设置
@@ -118,7 +124,7 @@
 | **外观与字体** | 支持「全局通用」与「仅当前书目」独立换肤：**9 款 WCAG AA 对比度达标配色**（生宣朱砂 / 羊皮旧卷 / 豆沙护眼 / 霜雪青灰 / 蔷薇晨雾 / 炭墨夜读 / 暮林深翠 / 极夜深蓝 / 暮色松烟）、**5 种纯 CSS 底纹**、**6 套写作字体**（Google 基础字体与扩展字体均采用非阻塞按需异步加载）与 **3 档字号** |
 | **账户与集成** | 页面内修改访问口令（`PBKDF2-SHA256` 单向哈希 + 一键生成 20 位强口令），或直连 Notion Integration Token 与 7 个数据库（`AES-256-GCM` 加密保存，支持逐库实时测试连接） |
 | **自动同步** | 随时开关自动保存/同步；提供 **修改后立即保存（实时）**、`30s`、`1min`、`5min`、`15min`、`30min`、`1h` 预设与 **5 秒 – 24 小时手动自定义间隔**；本地与 Docker 部署默认自动开启「修改后立即保存」，Cloudflare 云端默认 `30s`（D1 用户可一键切为实时） |
-| **版本与更新** | 自动对比 GitHub Releases 并在侧栏「设置」旁提示新版本；支持**本地 / Docker 备份 → 拉取 → 全套测试校验 → 失败自动回滚 → 平滑重启**与定时自动更新开关，以及加密保存 **Cloudflare Deploy Hook** 手动触发云端重建（或配合 `node scripts/cf-deploy.mjs` 实现 Cloudflare Workers Builds 自动拉取部署） |
+| **版本与更新** | 自动对比 GitHub Releases 并在侧栏「设置」旁提示新版本；显示 PWA 独立应用安装入口与离线外壳缓存清理；支持**本地 / Docker 备份 → 拉取 → 全套测试校验 → 失败自动回滚 → 平滑重启**与定时自动更新开关，以及加密保存 **Cloudflare Deploy Hook** 手动触发云端重建（或配合 `node scripts/cf-deploy.mjs` 实现 Cloudflare Workers Builds 自动拉取部署） |
 
 ---
 
@@ -134,7 +140,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.2.2.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.3.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -156,7 +162,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 13 个套件、77 项断言）
+# 等价于 node --test test/*.test.mjs（共 14 个套件、82 项断言）
 ```
 
 ---

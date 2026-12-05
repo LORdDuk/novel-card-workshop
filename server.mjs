@@ -227,11 +227,16 @@ async function serveStatic(reqUrl, res, { isHttps = false } = {}) {
       return;
     }
     const ext = path.extname(fullPath).toLowerCase();
+    const isServiceWorker = pathname === '/sw.js';
     const content = await fs.readFile(fullPath);
     res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', isServiceWorker ? 'no-cache, no-store, must-revalidate' : 'no-cache');
     for (const [k, v] of Object.entries(
-      buildSecurityHeaders({ isHttps, isHtml: ext === '.html' || pathname === '/' })
+      buildSecurityHeaders({
+        isHttps,
+        isHtml: ext === '.html' || pathname === '/',
+        isServiceWorker
+      })
     )) {
       res.setHeader(k, v);
     }

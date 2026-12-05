@@ -79,7 +79,8 @@ export function mountUpdatePanel({
   onBeforeLocalUpdate = null,
   initialAppVersion = '',
   initialWorkspaceStorage = 'none',
-  initialCanPersist = false
+  initialCanPersist = false,
+  pwaController = null
 }) {
   const localCache = loadCachedUpdateState();
   const initialCheckPrefs = {
@@ -440,7 +441,7 @@ export function mountUpdatePanel({
 
     const prevScroll = bodyEl.scrollTop;
     const info = state.status || {
-      currentVersion: '2.2.2',
+      currentVersion: '2.3.0',
       repo: 'LORdDuk/novel-card-workshop',
       environment: 'serverless',
       canPersist: false,
@@ -467,6 +468,26 @@ export function mountUpdatePanel({
 
     const localIsPrimary = info.environment === 'local-node' || info.environment === 'docker' || info.local?.supported;
     const cfIsPrimary = info.environment === 'cloudflare';
+    const pwa = pwaController?.getState?.() || null;
+    const pwaBadgeText = pwa
+      ? pwa.installed
+        ? '独立应用运行中'
+        : pwa.swReady
+          ? '离线外壳已就绪'
+          : pwa.supported
+            ? '支持添加到桌面/主屏'
+            : '当前环境未启用 SW'
+      : '离线外壳可用';
+    const pwaBadgeClass = pwa?.installed || pwa?.swReady ? 'is-ok' : 'is-neutral';
+    const pwaDescText = !pwa
+      ? '可将本工作台添加到桌面或手机主屏幕作为独立应用启动；静态界面支持离线缓存，私有设定绝不写入静态缓存。'
+      : pwa.installed
+        ? '已运行于独立应用窗口；静态外壳离线可用，私有小说数据仍仅随当前会话安全同步。'
+        : pwa.canInstall
+          ? '支持一键安装到桌面或主屏幕，获得无地址栏独立窗口及「闪念速记」快捷方式；离线缓存仅保存界面代码，绝不缓存私有内容。'
+          : pwa.platform === 'ios'
+            ? '在 iOS Safari 中点击底部「分享」图标 → 选择「添加到主屏幕」，即可全屏作为独立 App 使用，支持悬浮速记与快捷搜卡。'
+            : '可通过浏览器地址栏「安装」按钮添加到桌面或手机主屏幕；联网优先拉新，离线仍可打开界面并暂存新卡片。';
 
     bodyEl.innerHTML = `
       ${state.error ? `<div class="form-error">${escapeHtml(state.error)}</div>` : ''}
@@ -535,6 +556,32 @@ export function mountUpdatePanel({
               >${escapeHtml(item.label)}</button>
             `
           ).join('')}
+        </div>
+      </div>
+
+      <div class="autosync-status-card" id="update-pwa-card">
+        <div class="autosync-status-head">
+          <div class="autosync-status-main">
+            <div class="update-version-pills">
+              <strong class="autosync-status-title">桌面 / 手机应用安装（PWA）</strong>
+              <span class="update-badge ${pwaBadgeClass}">${escapeHtml(pwaBadgeText)}</span>
+            </div>
+            <div class="autosync-status-sub">${escapeHtml(pwaDescText)}</div>
+          </div>
+          ${
+            pwa
+              ? `<div class="pwa-card-actions">
+                  ${
+                    pwa.canInstall
+                      ? `<button type="button" class="btn btn-sm btn-primary" id="btn-pwa-install" ${pwa.installing ? 'disabled' : ''}>${
+                          pwa.installing ? '唤起安装…' : '安装到桌面 / 主屏'
+                        }</button>`
+                      : ''
+                  }
+                  <button type="button" class="btn btn-sm" id="btn-pwa-clear-cache">清理外壳缓存</button>
+                </div>`
+              : ''
+          }
         </div>
       </div>
 
@@ -712,7 +759,39 @@ export function mountUpdatePanel({
         render();
       }
     });
+
+    document.getElementById('btn-pwa-install')?.addEventListener('click', async () => {
+      if (!pwaController?.promptInstall) return;
+      const res = await pwaController.promptInstall();
+      if (res?.ok) {
+        showToast?.('已提交应用安装，稍后即可从桌面或主屏幕启动');
+      } else if (res?.outcome === 'dismissed') {
+        showToast?.('已取消安装，需要时可随时在此重试');
+      } else if (res?.error) {
+        showToast?.(res.error, true);
+      }
+      render();
+    });
+
+    document.getElementById('btn-pwa-clear-cache')?.addEventListener('click', async () => {
+      if (!pwaController?.clearShellCache) return;
+      await pwaController.clearShellCache();
+      showToast?.('已清理离线外壳缓存，下次联网将自动重新预缓存');
+      render();
+    });
   };
+
+  let unsubscribePwa = null;
+  if (typeof pwaController?.subscribe === 'function') {
+    unsubscribePwa = pwaController.subscribe(() => {
+      if (typeof isActive === 'function' && !isActive()) {
+        unsubscribePwa?.();
+        unsubscribePwa = null;
+        return;
+      }
+      render();
+    });
+  }
 
   render();
   const cachedFresh =

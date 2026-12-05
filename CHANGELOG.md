@@ -2,6 +2,16 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.3.0 — 可安装 PWA 离线外壳与移动端闪念速记抽屉（2026-12-05）
+- **完整可安装 PWA 支持（[site.webmanifest](./public/site.webmanifest)、[sw.js](./public/sw.js)、[pwa.js](./public/js/core/pwa.js)）**：
+  - 从 [favicon.svg](./public/favicon.svg) 渲染生成标准透明圆角 `192×192`、`512×512` 与满幅 Maskable 安全区 `512×512` 图标，完善 `start_url`、`scope`、`id`、iOS 主屏元信息与长按快捷方式（`闪念速记 ?quick=1`、`搜索卡片 ?search=1`、`全部项目 ?view=projects`）。
+  - 注册零隐私泄露的离线外壳 Service Worker：仅对同源静态页面与前端 JS/CSS 采用 **Network-First（联网优先拉新并回写缓存，离线回退）**，严格放行、永不缓存任何 `/api/*` 与私有媒体请求。
+- **全端 SW 专属 CSP 与无缓存策略统一（[security.mjs](./lib/security.mjs)、[worker.mjs](./worker.mjs)、[server.mjs](./server.mjs)、[wrangler.jsonc](./wrangler.jsonc)、[_headers](./public/_headers)、[vercel.json](./vercel.json)）**：
+  - 新增 `CSP_SW_POLICY`（允许同源 `script-src 'self'` 与 `connect-src 'self'`）与 `Cache-Control: no-cache, no-store, must-revalidate`；主 HTML CSP 补齐 `worker-src 'self'` 与 `manifest-src 'self'`，并在 `wrangler.jsonc` 中将 `/sw.js` 纳入 `run_worker_first`。
+- **移动端搜索入口、悬浮速记按钮与「闪念速记」抽屉（[index.html](./public/index.html)、[quick-capture.js](./public/js/core/quick-capture.js)、[quick-capture-modal.js](./public/js/components/quick-capture-modal.js)、[app.js](./public/js/app.js)、[workshop.css](./public/styles/workshop.css)、[update-modal.js](./public/js/components/update-modal.js)）**：
+  - 窄屏顶栏新增一键「搜索卡片」按钮（`#btn-mobile-search`）；右下角新增朱砂纸墨悬浮「速记」按钮（`Alt+N` 或移动端点击直达，登录页/抽屉/弹窗/编辑态自动避让并适配底部安全区）。
+  - 速记抽屉支持 7 类卡片胶囊快选（记住上次分类）、一句灵感自动同步填入卡片摘要预览与 Markdown 正文、实时避讳词柔和提醒、「保存并继续记」连记模式与 Toast「打开完善」直达详情，并在「设置 → 版本与更新」新增桌面/主屏一键安装与外壳缓存清理控制。
+
 ## v2.2.2 — D1 按书目差异写入、媒体空间统计、更新前防丢稿与开源 CI 完备（2026-12-05）
 - **D1 按书目差异写入（[workspace-store.mjs](./lib/workspace-store.mjs)）**：`writeD1Workspace()` 透传前序快照并按书目比对元信息、卡片/词典与独立皮肤指纹，仅重新加密并 `UPSERT` 真正修改过的书目与变更的 `workshop_meta` 键，大幅降低多书目高频保存时的 D1 写入配额消耗。
 - **媒体用量统计与大体积图片温和提醒（[media-store.mjs](./lib/media-store.mjs)、[server.mjs](./server.mjs)、[router.mjs](./lib/router.mjs)、[media.js](./public/js/utils/media.js)、[settings-modal.js](./public/js/components/settings-modal.js)）**：新增需鉴权的 `GET /api/media/stats` 接口并在「设置 → 自动同步」卡片展示 R2 免费额度（`10 GB`）或本地媒体目录已用体积与张数；客户端压缩后仍超过 `2 MB` 时给出友好提示而不阻断上传。

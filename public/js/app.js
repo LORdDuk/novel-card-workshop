@@ -66,7 +66,9 @@ import { renderFactionMatrixView } from './views/faction-matrix.js';
 import { renderRelationGraphView } from './views/relation-graph.js';
 import { renderRadarView } from './views/radar.js';
 import { renderCardDetailView } from './views/card-detail.js';
+import { createPwaInstallController, registerWorkshopServiceWorker } from './core/pwa.js';
 import { invalidateMediaStatsCache, openSettingsModal } from './components/settings-modal.js';
+import { isQuickCaptureModalOpen, openQuickCaptureModal } from './components/quick-capture-modal.js';
 import { openGlobalSearchModal } from './components/search-modal.js';
 import { openProjectModal, openSyncModal } from './components/sync-modal.js';
 import {
@@ -227,6 +229,8 @@ function saveSidebarSectionsPrefs(sections) {
 let cloudSaveTimer = null;
 let cloudSaveInFlight = false;
 let cloudSaveQueued = false;
+
+const pwaController = createPwaInstallController();
 
 function applyServerCapabilities(data) {
   if (!data || typeof data !== 'object') return;
@@ -614,6 +618,19 @@ function getCurrentBaseline() {
   return createEmptySnapshot(proj.title);
 }
 
+function syncQuickCaptureFabVisibility() {
+  const fab = document.getElementById('btn-quick-capture-fab');
+  if (!fab) return;
+  const authVisible = !document.getElementById('auth-screen')?.classList.contains('hidden');
+  const sidebarOpen = document.getElementById('app-sidebar')?.classList.contains('is-open');
+  const modalOpen = !document.getElementById('modal-backdrop')?.classList.contains('hidden');
+  const searchOpen = Boolean(document.getElementById('gsearch-backdrop'));
+  const qcOpen = isQuickCaptureModalOpen();
+  const cardEditing = Boolean(appState.selectedCard?.editing);
+  const shouldHide = authVisible || sidebarOpen || modalOpen || searchOpen || qcOpen || cardEditing;
+  fab.classList.toggle('hidden', shouldHide);
+}
+
 function setMobileMenuOpen(open) {
   const sidebar = document.getElementById('app-sidebar');
   const backdrop = document.getElementById('sidebar-backdrop');
@@ -622,6 +639,7 @@ function setMobileMenuOpen(open) {
   sidebar.classList.toggle('is-open', open);
   backdrop.classList.toggle('hidden', !open);
   menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  syncQuickCaptureFabVisibility();
 }
 
 function switchProject(projectId, targetView = 'overview') {
@@ -1003,6 +1021,7 @@ function buildNewBlankCard(typeKey) {
 function renderWorkspace() {
   renderSidebar();
   const container = document.getElementById('workspace-inner');
+  try {
 
   const actions = {
     setDeck: (deckKey) => {
@@ -1256,6 +1275,9 @@ function renderWorkspace() {
       renderGalleryView(container, appState, actions);
       break;
   }
+  } finally {
+    syncQuickCaptureFabVisibility();
+  }
 }
 
 function toggleDemoMode(forceState = null) {
@@ -1420,6 +1442,7 @@ function openSettingsHub(initialTab = appState.lastSettingsTab || 'dictionary', 
       initialAppVersion: appState.appVersion || '',
       initialWorkspaceStorage: appState.workspaceStorage || 'none',
       initialCanPersist: Boolean(appState.canPersist),
+      pwaController,
       onBeforeLocalUpdate: async () => {
         if (!appState.demoMode && appState.cloudSyncStatus === 'conflict') {
           return {
@@ -1579,6 +1602,75 @@ function performUndo() {
   return false;
 }
 
+function openQuickCaptureDialog() {
+  setMobileMenuOpen(false);
+  openQuickCaptureModal({
+    projectTitle: getActiveProjectTitle(),
+    activeView: appState.activeView,
+    activeDeck: appState.activeDeck,
+    cards: appState.cards,
+    dictionary: appState.dictionary,
+    isOffline: pwaController.getState().online === false,
+    onClosed: () => syncQuickCaptureFabVisibility(),
+    onSaveCard: (typeKey, newCard, { keepOpen = false } = {}) => {
+      if (!Array.isArray(appState.cards[typeKey])) {
+        appState.cards[typeKey] = [];
+      }
+      appState.cards[typeKey].push(newCard);
+      appState.graphRuntime?.positions?.clear?.();
+      persistRealDraftIfNeeded();
+
+      const typeName = getCardType(typeKey)?.name || '卡片';
+      if (keepOpen) {
+        showToast(`已速记「${newCard.title}」至${typeName}`);
+        renderWorkspace();
+        return;
+      }
+
+      renderWorkspace();
+      showToast(`已速记「${newCard.title}」至${typeName}`, {
+        actionLabel: '打开完善',
+        durationMs: 7000,
+        onAction: () => {
+          const found = (appState.cards[typeKey] || []).find((c) => c.id === newCard.id);
+          if (!found) return;
+          appState.activeDeck = typeKey;
+          appState.selectedCard = {
+            typeKey,
+            id: found.id,
+            isNew: false,
+            editing: true,
+            draft: found
+          };
+          renderWorkspace();
+          document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
+          window.scrollTo({ top: 0 });
+        }
+      });
+    }
+  });
+  syncQuickCaptureFabVisibility();
+}
+
+function handleLaunchShortcuts() {
+  try {
+    const url = new URL(window.location.href);
+    const openQuick = url.searchParams.get('quick') === '1';
+    const openSearch = url.searchParams.get('search') === '1';
+    if (!openQuick && !openSearch) return;
+    url.searchParams.delete('quick');
+    url.searchParams.delete('search');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    if (openQuick) {
+      window.setTimeout(() => openQuickCaptureDialog(), 40);
+    } else if (openSearch) {
+      window.setTimeout(() => openSearchModalDialog(), 40);
+    }
+  } catch {
+    // ignore URL errors
+  }
+}
+
 function openSearchModalDialog() {
   setMobileMenuOpen(false);
   openGlobalSearchModal({
@@ -1675,6 +1767,14 @@ function bindGlobalEvents() {
     setMobileMenuOpen(false);
   });
 
+  document.getElementById('btn-mobile-search')?.addEventListener('click', () => {
+    openSearchModalDialog();
+  });
+
+  document.getElementById('btn-quick-capture-fab')?.addEventListener('click', () => {
+    openQuickCaptureDialog();
+  });
+
   document.getElementById('btn-mobile-new')?.addEventListener('click', () => {
     const typeByView = {
       overview: 'char',
@@ -1752,6 +1852,16 @@ function bindGlobalEvents() {
       openSearchModalDialog();
       return;
     }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+      const authVisible = !document.getElementById('auth-screen')?.classList.contains('hidden');
+      const modalOpen = !document.getElementById('modal-backdrop')?.classList.contains('hidden');
+      const searchOpen = Boolean(document.getElementById('gsearch-backdrop'));
+      if (!authVisible && !modalOpen && !searchOpen) {
+        e.preventDefault();
+        openQuickCaptureDialog();
+        return;
+      }
+    }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       const active = document.activeElement;
       const inEditable =
@@ -1766,6 +1876,30 @@ function bindGlobalEvents() {
         e.preventDefault();
         performUndo();
       }
+    }
+  });
+
+  if (typeof MutationObserver === 'function') {
+    const fabSyncObserver = new MutationObserver(() => syncQuickCaptureFabVisibility());
+    const authEl = document.getElementById('auth-screen');
+    const modalEl = document.getElementById('modal-backdrop');
+    if (authEl) fabSyncObserver.observe(authEl, { attributes: true, attributeFilter: ['class'] });
+    if (modalEl) fabSyncObserver.observe(modalEl, { attributes: true, attributeFilter: ['class'] });
+    fabSyncObserver.observe(document.body, { childList: true });
+  }
+
+  window.addEventListener('offline', () => {
+    showToast('当前处于离线状态：界面仍可浏览与速记，改动已暂存本机');
+  });
+
+  window.addEventListener('online', () => {
+    if (
+      !appState.demoMode &&
+      appState.cloudWorkspace &&
+      appState.cloudSyncStatus !== 'conflict' &&
+      (cloudSaveTimer || loadCloudSyncMeta().dirty)
+    ) {
+      flushCloudWorkspaceSave({ manualToast: true });
     }
   });
 }
@@ -1790,6 +1924,18 @@ async function bootstrap() {
   }
 
   bindGlobalEvents();
+  registerWorkshopServiceWorker({
+    controller: pwaController,
+    onUpdateReady: () => {
+      showToast('发现新版本离线应用外壳，重新打开即可生效', {
+        actionLabel: '立即刷新',
+        durationMs: 10000,
+        onAction: () => {
+          pwaController.clearShellCache().finally(() => window.location.reload());
+        }
+      });
+    }
+  });
 
   const authCheck = await apiFetch('./api/auth/me', { method: 'GET' });
   const authScreen = document.getElementById('auth-screen');
@@ -1896,6 +2042,7 @@ async function initWorkspace() {
 
   if (params.get('demo') === '1') {
     toggleDemoMode(true);
+    handleLaunchShortcuts();
     return;
   }
 
@@ -1911,6 +2058,7 @@ async function initWorkspace() {
     appState.activeView = 'projects';
   }
   renderWorkspace();
+  handleLaunchShortcuts();
 
   if (typeof window.requestIdleCallback === 'function') {
     window.requestIdleCallback(() => checkForUpdatesInBackground(), { timeout: 2500 });

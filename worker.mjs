@@ -16,8 +16,23 @@ export default {
       return handleApiRequest(request, env);
     }
 
+    const isServiceWorker = url.pathname === '/sw.js';
     const assetRes = await env.ASSETS.fetch(request);
     const isHtml = (assetRes.headers.get('content-type') || '').toLowerCase().includes('text/html');
-    return withSecurityHeaders(assetRes, { isHttps: isHttpsRequest(request), isHtml });
+    const secured = withSecurityHeaders(assetRes, {
+      isHttps: isHttpsRequest(request),
+      isHtml,
+      isServiceWorker
+    });
+    if (isServiceWorker) {
+      const headers = new Headers(secured.headers);
+      headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+      return new Response(secured.body, {
+        status: secured.status,
+        statusText: secured.statusText,
+        headers
+      });
+    }
+    return secured;
   }
 };
