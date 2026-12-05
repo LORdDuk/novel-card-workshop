@@ -82,7 +82,7 @@ function renderEmptyOverview(container, state, actions, projectTitle) {
     const typeDef = getCardType(key);
     if (!typeDef) return '';
     return `
-      <div class="overview-deck-tile is-empty">
+      <div class="overview-deck-tile is-empty" data-deck="${escapeHtml(key)}">
         <button type="button" class="overview-tile-main" data-open-deck="${escapeHtml(key)}">
           <div class="overview-tile-top">
             <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>
@@ -199,7 +199,7 @@ export function renderOverviewView(container, state, actions) {
     const list = state.cards[key] || [];
     const subStat = getDeckSecondaryStat(key, list, state.cards);
     return `
-      <div class="overview-deck-tile">
+      <div class="overview-deck-tile" data-deck="${escapeHtml(key)}">
         <button type="button" class="overview-tile-main" data-open-deck="${escapeHtml(key)}">
           <div class="overview-tile-top">
             <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>

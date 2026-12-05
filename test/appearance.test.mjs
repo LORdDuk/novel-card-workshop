@@ -144,7 +144,7 @@ describe('appearance registry & per-book isolation', () => {
     assert.equal(doc.documentElement.dataset.bgPattern, 'paper');
     assert.equal(doc.documentElement.dataset.font, 'wenkai');
     assert.equal(doc.documentElement.dataset.fontSize, 'large');
-    assert.equal(doc.metaTheme.getAttribute('content'), '#232A2E');
+    assert.equal(doc.metaTheme.getAttribute('content'), '#1D2327');
     assert.equal(doc.headChildren.length, 1);
     assert.equal(doc.headChildren[0].attrs['data-workshop-font'], 'wenkai');
 

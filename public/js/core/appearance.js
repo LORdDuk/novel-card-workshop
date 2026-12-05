@@ -17,99 +17,99 @@ export const THEME_PRESETS = [
     name: '生宣朱砂',
     group: 'light',
     vibe: '宣纸底色 · 东方案头',
-    bg: '#FAF9F6',
+    bg: '#EFECE5',
     surface: '#FFFFFF',
     accent: '#9C3F2B',
     ink: '#1F1D1A',
-    themeColor: '#FAF9F6'
+    themeColor: '#EFECE5'
   },
   {
     id: 'sepia',
     name: '羊皮旧卷',
     group: 'light',
     vibe: '温润米褐 · 久看不刺眼',
-    bg: '#F5EEDB',
-    surface: '#FBF7EC',
+    bg: '#E8DEC6',
+    surface: '#FDF9F0',
     accent: '#8C4A27',
     ink: '#2C241B',
-    themeColor: '#F5EEDB'
+    themeColor: '#E8DEC6'
   },
   {
     id: 'matcha',
     name: '豆沙护眼',
     group: 'light',
     vibe: '柔绿低饱和 · 日间码字',
-    bg: '#EDF3EC',
-    surface: '#F6FAF5',
+    bg: '#DFEAE0',
+    surface: '#FAFDFA',
     accent: '#3B6E52',
     ink: '#1F2B24',
-    themeColor: '#EDF3EC'
+    themeColor: '#DFEAE0'
   },
   {
     id: 'nord-light',
     name: '霜雪青灰',
     group: 'light',
     vibe: 'Nord 清冽 · 理性架构',
-    bg: '#F4F6F9',
+    bg: '#E6ECF3',
     surface: '#FFFFFF',
     accent: '#3B658C',
     ink: '#242C37',
-    themeColor: '#F4F6F9'
+    themeColor: '#E6ECF3'
   },
   {
     id: 'rose-dawn',
     name: '蔷薇晨雾',
     group: 'light',
     vibe: 'Rosé Pine · 柔和雅致',
-    bg: '#FAF4ED',
-    surface: '#FFFAF3',
+    bg: '#EFE5DB',
+    surface: '#FFFDF9',
     accent: '#B4637A',
     ink: '#37324A',
-    themeColor: '#FAF4ED'
+    themeColor: '#EFE5DB'
   },
   {
     id: 'charcoal',
     name: '炭墨夜读',
     group: 'dark',
     vibe: '中性炭灰 · 低蓝光夜景',
-    bg: '#161513',
-    surface: '#201E1A',
+    bg: '#141311',
+    surface: '#25221E',
     accent: '#C75D45',
     ink: '#F2EFEA',
-    themeColor: '#161513'
+    themeColor: '#141311'
   },
   {
     id: 'everforest-dark',
     name: '暮林深翠',
     group: 'dark',
     vibe: 'Everforest · 苔绿护眼暗底',
-    bg: '#232A2E',
-    surface: '#2B3338',
+    bg: '#1D2327',
+    surface: '#2C353B',
     accent: '#83C092',
     ink: '#D3C6AA',
-    themeColor: '#232A2E'
+    themeColor: '#1D2327'
   },
   {
     id: 'nord-dark',
     name: '极夜深蓝',
     group: 'dark',
     vibe: 'Nord Polar · 冷静沉浸',
-    bg: '#1E2430',
-    surface: '#2A3242',
+    bg: '#1A202B',
+    surface: '#2B3445',
     accent: '#81A1C1',
     ink: '#ECEFF4',
-    themeColor: '#1E2430'
+    themeColor: '#1A202B'
   },
   {
     id: 'rose-moon',
     name: '暮色松烟',
     group: 'dark',
     vibe: 'Rosé Moon · 深夜书房',
-    bg: '#1F1D2E',
-    surface: '#2A273F',
+    bg: '#1A1828',
+    surface: '#2C2942',
     accent: '#EA9A97',
     ink: '#E0DEF4',
-    themeColor: '#1F1D2E'
+    themeColor: '#1A1828'
   }
 ];
 

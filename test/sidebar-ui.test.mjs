@@ -172,6 +172,8 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
       assert.ok(cr(merged['--tone-draft-ink'], merged['--surface']) >= 4.5, `${id} --tone-draft-ink vs --surface < 4.5`);
       assert.ok(cr(merged['--tone-idea-ink'], merged['--surface']) >= 4.5, `${id} --tone-idea-ink vs --surface < 4.5`);
       assert.ok(cr(merged['--tone-pending-ink'], merged['--surface']) >= 4.5, `${id} --tone-pending-ink vs --surface < 4.5`);
+      assert.ok(cr(merged['--ink-subtle'], merged['--bg']) >= 4.5, `${id} --ink-subtle vs --bg < 4.5`);
+      assert.ok(cr(merged['--bg'], merged['--surface']) >= 1.15, `${id} card --bg vs --surface separation < 1.15`);
     }
 
     assert.match(css, /\.btn:active:not\(:disabled\)/);
@@ -218,5 +220,20 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.maturity-inline\.is-idea\b/);
     assert.match(css, /\.maturity-inline\.is-pending\b/);
     assert.match(css, /\.maturity-inline\.is-archived\b/);
+  });
+
+  it('centers select controls and differentiates cards from canvas with shadows and deck accents', () => {
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.filter-select\s*\{[^}]*padding:\s*8px 12px;[^}]*line-height:\s*22px;/s);
+    assert.match(css, /\.select-control\s*\{[^}]*padding:\s*8px 12px;[^}]*line-height:\s*22px;/s);
+    assert.doesNotMatch(css, /--select-chevron/);
+    assert.match(css, /\.gallery-card\s*\{[^}]*box-shadow:\s*var\(--card-shadow\)/s);
+    assert.match(css, /\.overview-deck-tile\s*\{[^}]*box-shadow:\s*var\(--card-shadow\)/s);
+    assert.match(css, /\.gallery-card\[data-deck\]::before/);
+
+    const overviewJs = readText('public/js/views/overview.js');
+    const galleryJs = readText('public/js/views/gallery.js');
+    assert.match(overviewJs, /class="overview-deck-tile(?:\s+is-empty)?"\s+data-deck=/);
+    assert.match(galleryJs, /data-deck="\$\{escapeHtml\(typeDef\.key\)\}"/);
   });
 });

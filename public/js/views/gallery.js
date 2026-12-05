@@ -149,6 +149,7 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
   return `
     <article
       class="gallery-card${hasCover ? ' has-media' : ''}"
+      data-deck="${escapeHtml(typeDef.key)}"
       tabindex="0"
       role="button"
       data-open-type="${escapeHtml(typeDef.key)}"

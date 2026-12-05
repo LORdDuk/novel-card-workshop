@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.1.3 — 修复下拉框文字垂直居中与增强卡片画布层级辨识度（2026-12-05）
+- **修复全站 `<select>` 下拉框文字与箭头垂直居上偏移（[workshop.css](./public/styles/workshop.css)）**：为 `.filter-select`（总览快速新建「角色」选择器、画廊筛选栏、图谱工具栏）与 `.select-control`（详情页编辑字段与自动同步单位选择）设置对称垂直内边距与匹配行高（`padding: 8px 12px; line-height: 22px;`），同时统一下拉选择器字体规格，使「角色 ▼」与邻近「+ 新建 / 同步」按钮严格中心对齐且无重复箭头。
+- **拉大卡片与画布明度反差并补充类别识别色带（[workshop.css](./public/styles/workshop.css)、[overview.js](./public/js/views/overview.js)、[gallery.js](./public/js/views/gallery.js)、[appearance.js](./public/js/core/appearance.js)）**：
+  - 9 套浅色/深色主题统一提升画布 `--bg` / 侧栏 `--sidebar-bg` 与卡片 `--surface` 的明度差（全部主题 `--bg` vs `--surface` 对比度 `>= 1.17`，同时全项文本对比度继续严守 WCAG AA `>= 4.5:1`）。
+  - 为画廊卡片、总览磁贴、总览看板卡片、项目卡片、节拍行、阵营矩阵与伏笔雷达组补充纸面悬浮阴影 `--card-shadow` 与悬停微抬升，并为七类卡片增加克制的 `3px` 顶部矿物色带（`data-deck`）以便一目区分人物/阵营/势力/地域/规则/节拍/伏笔。
+
 ## v2.1.2 — 首页总览诊断修复与成熟度语义色彩区分（2026-12-05）
 - **修复首页总览成熟度统计文案错配（[schema.js](./public/js/core/schema.js)、[overview.js](./public/js/views/overview.js)）**：将 `overview.js` 中遗留的 `'🔒 已锁定'` / `'📝 暂定草案'` / `'🗄️ 已废弃归档'` 硬编码抽离重构为共享函数 `classifyMaturityStats()` 与 `isCardLocked()`，同步兼容现行选项（`'🟢 已锁定定稿'`、`'🟡 暂定草案'`、`'⚫ 已废弃'`）及旧版历史数据；总览顶部成熟度分布条与各档案磁贴 `已锁定` 计数恢复准确。
 - **修复首页总览避讳词诊断无效（[schema.js](./public/js/core/schema.js)、[overview.js](./public/js/views/overview.js)）**：新增 `collectCardSearchableText(card)` 并让 `checkTabooWords()` 同时支持文本与卡片对象（提取标题、设定字段、正文与图注，跳过技术 `id` 与关联字段），使总览「避讳词提示」与单卡详情实时预警完全一致。
