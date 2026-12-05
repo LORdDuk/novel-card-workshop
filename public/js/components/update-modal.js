@@ -99,7 +99,7 @@ export function mountUpdatePanel({
     ? { ...cachedUpdateStatus }
     : hasInitialMeta
       ? {
-          currentVersion: initialAppVersion || '2.2.0',
+          currentVersion: initialAppVersion || '2.2.1',
           repo: 'LORdDuk/novel-card-workshop',
           environment: fallbackEnv,
           canPersist: Boolean(initialCanPersist),
@@ -439,7 +439,7 @@ export function mountUpdatePanel({
 
     const prevScroll = bodyEl.scrollTop;
     const info = state.status || {
-      currentVersion: '2.2.0',
+      currentVersion: '2.2.1',
       repo: 'LORdDuk/novel-card-workshop',
       environment: 'serverless',
       canPersist: false,

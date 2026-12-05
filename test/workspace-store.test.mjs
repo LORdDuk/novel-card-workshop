@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { handleApiRequest } from '../lib/router.mjs';
-import { WORKSPACE_STORAGE_KEY } from '../lib/workspace-store.mjs';
+import { WORKSPACE_STORAGE_KEY, sanitizeWorkspacePayload } from '../lib/workspace-store.mjs';
 import {
   DEFAULT_PROJECT_ID,
   CLOUD_SYNC_META_KEY,
@@ -364,5 +364,28 @@ describe('cloud workspace KV store & frontend sync hydration', () => {
     const storedAfterObj = JSON.parse(storedAfterRaw);
     assert.equal(storedAfterObj.__enc, 'aes-256-gcm-v1');
     assert.equal(storedAfterRaw.includes('林听泉明文测试'), false);
+  });
+
+  it('strips __proto__, constructor, and prototype keys when sanitizing workspace cards', () => {
+    const evilCard = JSON.parse(
+      '{"id":"c1","title":"林沉","__proto__":{"polluted":true},"constructor":{"x":1},"prototype":{"y":2}}'
+    );
+    const sanitized = sanitizeWorkspacePayload({
+      activeProjectId: DEFAULT_PROJECT_ID,
+      projects: [{ id: DEFAULT_PROJECT_ID, title: '《测试书》', source: 'primary' }],
+      projectData: {
+        [DEFAULT_PROJECT_ID]: {
+          cards: { char: [evilCard] },
+          dictionary: { realms: [], volumes: [], worldTracks: [], tabooWords: [] }
+        }
+      }
+    });
+    const cleanCard = sanitized.projectData[DEFAULT_PROJECT_ID].cards.char[0];
+    assert.equal(cleanCard.title, '林沉');
+    assert.equal(Object.hasOwn(cleanCard, '__proto__'), false);
+    assert.equal(Object.hasOwn(cleanCard, 'constructor'), false);
+    assert.equal(Object.hasOwn(cleanCard, 'prototype'), false);
+    assert.equal(Object.getPrototypeOf(cleanCard), Object.prototype);
+    assert.equal(({}).polluted, undefined);
   });
 });

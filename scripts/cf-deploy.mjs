@@ -134,15 +134,15 @@ function main() {
   const tmpFullPath = path.join(repoDir, tmpRelPath);
   try {
     fs.writeFileSync(tmpFullPath, `${JSON.stringify(deployConfig, null, 2)}\n`, 'utf8');
-    const result = spawnSync(
-      'npx',
-      ['--yes', 'wrangler', 'deploy', '-c', tmpRelPath, '--keep-vars'],
-      {
-        cwd: repoDir,
-        stdio: 'inherit',
-        shell: process.platform === 'win32'
-      }
-    );
+    const isWin = process.platform === 'win32';
+    const cmd = isWin ? 'cmd.exe' : 'npx';
+    const args = isWin
+      ? ['/d', '/s', '/c', 'npx', '--yes', 'wrangler', 'deploy', '-c', tmpRelPath, '--keep-vars']
+      : ['--yes', 'wrangler', 'deploy', '-c', tmpRelPath, '--keep-vars'];
+    const result = spawnSync(cmd, args, {
+      cwd: repoDir,
+      stdio: 'inherit'
+    });
     if (result.error) {
       throw result.error;
     }

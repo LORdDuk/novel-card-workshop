@@ -2,15 +2,21 @@ services:
   workshop:
     image: node:20-alpine
     working_dir: /app
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - .:/app
       - workshop-data:/app/data
     ports:
+      # 若前方部署 Caddy / Nginx 反向代理，建议改为 "127.0.0.1:${PORT:-4173}:4173" 并开启 TRUST_PROXY=1
       - "${PORT:-4173}:4173"
     environment:
       - HOST=0.0.0.0
       - PORT=4173
       - DATA_DIR=/app/data
+      # 公网 VPS 部署强烈建议设置强访问口令，并在反代后开启 TRUST_PROXY=1、按需设置 DISABLE_SELF_UPDATE=1
+      - TRUST_PROXY=${TRUST_PROXY:-0}
+      - DISABLE_SELF_UPDATE=${DISABLE_SELF_UPDATE:-0}
       - WORKSHOP_PASSWORD=${WORKSHOP_PASSWORD:-}
       - SESSION_SECRET=${SESSION_SECRET:-}
       - NOTION_TOKEN=${NOTION_TOKEN:-}

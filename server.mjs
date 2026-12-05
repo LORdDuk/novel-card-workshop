@@ -7,6 +7,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLoopbackIp } from './lib/auth.mjs';
 import { createLocalUpdater, isManagedRuntime } from './lib/local-updater.mjs';
 import { detectImageMime } from './lib/media-store.mjs';
 import { handleApiRequest } from './lib/router.mjs';
@@ -18,6 +19,10 @@ import { APP_VERSION, checkLatestRelease, normalizeUpdatePrefs } from './lib/upd
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
+
+const MAX_AUTH_BODY_BYTES = 64 * 1024;
+const MAX_MEDIA_BODY_BYTES = 6 * 1024 * 1024;
+const MAX_API_BODY_BYTES = 20 * 1024 * 1024;
 
 export function resolveServerPaths(env = {}) {
   const rawDir = typeof env?.DATA_DIR === 'string' ? env.DATA_DIR.trim() : '';
@@ -96,9 +101,9 @@ async function saveLocalPatch(patch, paths) {
   return `data/sync-patches/${filename}`;
 }
 
-function createLocalJsonStore(filePath, extra = {}) {
+function createLocalJsonStore(filePath, { kind, fileMode } = {}) {
   return {
-    ...extra,
+    ...(kind ? { kind } : {}),
     async get() {
       try {
         const raw = await fs.readFile(filePath, 'utf8');
@@ -109,13 +114,30 @@ function createLocalJsonStore(filePath, extra = {}) {
     },
     async put(doc) {
       await fs.mkdir(path.dirname(filePath), { recursive: true });
-      await fs.writeFile(filePath, JSON.stringify(doc, null, 2), 'utf8');
+      await fs.writeFile(filePath, JSON.stringify(doc, null, 2), {
+        encoding: 'utf8',
+        ...(fileMode ? { mode: fileMode } : {})
+      });
+      if (fileMode) {
+        await fs.chmod(filePath, fileMode).catch(() => {});
+      }
     }
   };
 }
 
-async function toWebRequest(req, host) {
-  const origin = `http://${host}`;
+function resolveMaxBodyBytes(pathname, method = 'GET') {
+  if (pathname.startsWith('/api/auth/')) return MAX_AUTH_BODY_BYTES;
+  if (pathname === '/api/media' && String(method).toUpperCase() === 'POST') return MAX_MEDIA_BODY_BYTES;
+  return MAX_API_BODY_BYTES;
+}
+
+function createPayloadTooLargeError() {
+  const err = new Error('请求体超出大小限制，已拒绝处理');
+  err.status = 413;
+  return err;
+}
+
+async function toWebRequest(req, origin, maxBytes = MAX_API_BODY_BYTES) {
   const url = new URL(req.url || '/', origin);
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
@@ -128,11 +150,24 @@ async function toWebRequest(req, host) {
 
   let body;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    const chunks = [];
-    for await (const chunk of req) {
-      chunks.push(chunk);
+    const contentLength = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      req.pause();
+      throw createPayloadTooLargeError();
     }
-    body = Buffer.concat(chunks);
+
+    const chunks = [];
+    let totalBytes = 0;
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.byteLength;
+      if (totalBytes > maxBytes) {
+        req.pause();
+        throw createPayloadTooLargeError();
+      }
+      chunks.push(buf);
+    }
+    body = Buffer.concat(chunks, totalBytes);
   }
 
   return new Request(url.toString(), {
@@ -159,7 +194,7 @@ async function sendWebResponse(res, webRes) {
   res.end(buf);
 }
 
-async function serveStatic(reqUrl, res) {
+async function serveStatic(reqUrl, res, { isHttps = false } = {}) {
   let pathname = '/';
   try {
     pathname = decodeURIComponent(new URL(reqUrl, 'http://127.0.0.1').pathname);
@@ -173,7 +208,7 @@ async function serveStatic(reqUrl, res) {
   const rel = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '').replace(/^[/\\]+/, '');
   const fullPath = path.resolve(PUBLIC_DIR, rel);
 
-  if (!fullPath.startsWith(PUBLIC_DIR)) {
+  if (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;
@@ -185,7 +220,7 @@ async function serveStatic(reqUrl, res) {
       const indexFile = path.join(fullPath, 'index.html');
       const content = await fs.readFile(indexFile);
       res.setHeader('Content-Type', MIME_TYPES['.html']);
-      for (const [k, v] of Object.entries(buildSecurityHeaders({ isHttps: false, isHtml: true }))) {
+      for (const [k, v] of Object.entries(buildSecurityHeaders({ isHttps, isHtml: true }))) {
         res.setHeader(k, v);
       }
       res.end(content);
@@ -196,7 +231,7 @@ async function serveStatic(reqUrl, res) {
     res.setHeader('Content-Type', MIME_TYPES[ext] || 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-cache');
     for (const [k, v] of Object.entries(
-      buildSecurityHeaders({ isHttps: false, isHtml: ext === '.html' || pathname === '/' })
+      buildSecurityHeaders({ isHttps, isHtml: ext === '.html' || pathname === '/' })
     )) {
       res.setHeader(k, v);
     }
@@ -272,8 +307,8 @@ function createLocalMediaStore(dirPath) {
 export async function createWorkshopServer(customEnv = null, serverOptions = {}) {
   const env = customEnv || (await loadDotEnvLocal());
   const paths = resolveServerPaths(env);
-  const runtimeConfigStore = createLocalJsonStore(paths.localConfigPath);
-  const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, { kind: 'local-file' });
+  const runtimeConfigStore = createLocalJsonStore(paths.localConfigPath, { fileMode: 0o600 });
+  const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, { kind: 'local-file', fileMode: 0o600 });
   const mediaStore = createLocalMediaStore(paths.localMediaDir);
   const localUpdater =
     serverOptions.localUpdater ||
@@ -285,30 +320,73 @@ export async function createWorkshopServer(customEnv = null, serverOptions = {})
     });
 
   return http.createServer(async (req, res) => {
-    const host = req.headers.host || '127.0.0.1';
-    const urlObj = new URL(req.url || '/', `http://${host}`);
+    const trustProxy = env?.TRUST_PROXY === '1';
+    const remoteIp = String(req.socket?.remoteAddress || '').trim();
+    const hasProxyFwd = Boolean(
+      req.headers['x-forwarded-for'] || req.headers['cf-connecting-ip'] || req.headers['forwarded']
+    );
+    const isLoopbackClient = isLoopbackIp(remoteIp) && !(trustProxy && hasProxyFwd);
+    const isForwardedHttps =
+      trustProxy &&
+      String(req.headers['x-forwarded-proto'] || '')
+        .split(',')[0]
+        .trim()
+        .toLowerCase() === 'https';
+
+    let urlObj;
+    let origin;
+    try {
+      const host = String(req.headers.host || '127.0.0.1').trim() || '127.0.0.1';
+      origin = `http://${host}`;
+      urlObj = new URL(req.url || '/', origin);
+    } catch {
+      res.statusCode = 400;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      for (const [k, v] of Object.entries(buildSecurityHeaders({ isHttps: isForwardedHttps, isHtml: false }))) {
+        res.setHeader(k, v);
+      }
+      res.end(JSON.stringify({ error: '无效的请求地址或 Host 请求头' }));
+      return;
+    }
 
     if (urlObj.pathname.startsWith('/api/') || urlObj.pathname === '/api') {
       try {
-        const webReq = await toWebRequest(req, host);
+        const maxBytes = resolveMaxBodyBytes(urlObj.pathname, req.method);
+        const webReq = await toWebRequest(req, origin, maxBytes);
         const webRes = await handleApiRequest(webReq, env, {
           readLocalSnapshot: () => readLocalSnapshot(paths),
           saveLocalPatch: (patch) => saveLocalPatch(patch, paths),
           runtimeConfigStore,
           workspaceStore,
           mediaStore,
-          localUpdater
+          localUpdater,
+          isLoopbackClient,
+          clientIp: remoteIp || 'local',
+          trustProxy
         });
         await sendWebResponse(res, webRes);
       } catch (err) {
-        res.statusCode = 500;
+        const status = err?.status === 413 ? 413 : 500;
+        if (status === 413) {
+          res.setHeader('Connection', 'close');
+        } else {
+          console.error('[card-workshop] unhandled server error:', err);
+        }
+        res.statusCode = status;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.end(JSON.stringify({ error: err.message || 'Internal Server Error' }));
+        for (const [k, v] of Object.entries(buildSecurityHeaders({ isHttps: isForwardedHttps, isHtml: false }))) {
+          res.setHeader(k, v);
+        }
+        res.end(
+          JSON.stringify({
+            error: status === 413 ? err.message : '服务器内部错误'
+          })
+        );
       }
       return;
     }
 
-    await serveStatic(req.url || '/', res);
+    await serveStatic(req.url || '/', res, { isHttps: isForwardedHttps });
   });
 }
 
@@ -318,7 +396,7 @@ if (isEntry) {
   const port = Number(cliEnv.PORT) || 4173;
   const host = cliEnv.HOST || '127.0.0.1';
   const entryPaths = resolveServerPaths(cliEnv);
-  const entryConfigStore = createLocalJsonStore(entryPaths.localConfigPath);
+  const entryConfigStore = createLocalJsonStore(entryPaths.localConfigPath, { fileMode: 0o600 });
 
   const relaunchDelay = Number(cliEnv.WORKSHOP_RELAUNCH_DELAY_MS) || 0;
   if (relaunchDelay > 0) {

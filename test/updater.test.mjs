@@ -157,6 +157,30 @@ describe('update center, release checker, Cloudflare hook & local git updater', 
     const unauth = await handleApiRequest(new Request('https://workshop.example.com/api/update/status'), env);
     assert.equal(unauth.status, 401);
 
+    // Localhost without password allows prefs update but blocks saving Deploy Hook URL
+    const noPwdKvEnv = { WORKSHOP_KV: createMockKV() };
+    const prefsOnlyRes = await handleApiRequest(
+      new Request('http://127.0.0.1:4173/api/update/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoCheckEnabled: false })
+      }),
+      noPwdKvEnv
+    );
+    assert.equal(prefsOnlyRes.status, 200);
+
+    const noPwdHookRes = await handleApiRequest(
+      new Request('http://127.0.0.1:4173/api/update/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deployHookUrl: 'https://api.cloudflare.com/client/v4/workers/builds/deploy_hooks/abcdef123456'
+        })
+      }),
+      noPwdKvEnv
+    );
+    assert.equal(noPwdHookRes.status, 400);
+
     const cookie = await loginCookie(env);
     const badHook = await handleApiRequest(
       new Request('https://workshop.example.com/api/update/config', {

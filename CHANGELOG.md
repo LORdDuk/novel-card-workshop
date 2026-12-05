@@ -2,6 +2,15 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.2.1 — 安全纵深加固与设置交互体验修复（2026-12-05）
+- **自托管与边缘全链路安全加固（[auth.mjs](./lib/auth.mjs)、[security.mjs](./lib/security.mjs)、[router.mjs](./lib/router.mjs)、[server.mjs](./server.mjs)、[notion-api.mjs](./lib/notion-api.mjs)、[workspace-store.mjs](./lib/workspace-store.mjs)、[local-updater.mjs](./lib/local-updater.mjs)）**：
+  - **可信回环与防 IP 伪造限流**：`server.mjs` 基于真实 TCP `remoteAddress` 校验 `isLoopbackClient`，阻断通过伪造 `Host: localhost` 绕过公网 `HOST=0.0.0.0` Fail-Closed 与 HTTPS 重定向；默认直接按 socket IP 计入登录防爆破限流，仅在显式配置 `TRUST_PROXY=1` 时信任反代转发头，并将静态资源 HSTS 与严格 `PUBLIC_DIR + path.sep` 路径边界同步补齐。
+  - **防流式大包 OOM 与畸形输入异常**：`toWebRequest` 流式读取阶段即实施硬字节上限（`/api/auth/*` 64 KB、媒体 6 MB、全局 API 20 MB，超限立即中断流并返回 `413`）；`Host` 解析、`safeDecodeURIComponent` 与全路由外层均接入 `try/catch` 安全兜底（非法返回 `400` / 脱敏 `500`）。
+  - **Notion `pageId` 严格 UUID 校验与存储防护**：对 Notion 直连读写与同步补丁强制执行 `extractNotionId()` UUID 校验防 API 域内路径穿越；`clonePlainValue` 过滤 `__proto__` / `constructor` / `prototype` 键；保存 Cloudflare Deploy Hook 与保存 Notion 同等要求先设置访问口令；本地敏感配置、工作区 JSON 与备份目录显式施加 `0o600` 权限，并补充 `vercel.json` 完整 CSP / 安全响应头与 `docker-compose.yml` 安全配置及 Windows 无 Shell 部署脚本修复。
+- **设置弹窗稳定性与词典体验修复（[workshop.css](./public/styles/workshop.css)、[settings-modal.js](./public/js/components/settings-modal.js)、[sync-modal.js](./public/js/components/sync-modal.js)、[account-modal.js](./public/js/components/account-modal.js)、[update-modal.js](./public/js/components/update-modal.js)、[app.js](./public/js/app.js)）**：
+  - 锁定 `.modal-panel.is-settings-modal` 弹窗尺寸、移除「账户与集成 / 版本与更新」切换时的单行加载占位，引入 Stale-While-Revalidate 状态预热缓存，实现 5 个设置页签切换 0px 跳变零闪烁。
+  - 去掉「词典与规则 → 工作台书名」输入框两侧的 `《》` 标记，保留项目与总览展示时的自动书名号格式。
+
 ## v2.2.0 — 统一更新中心（本地自动备份升级、Docker 与 Cloudflare GitHub 自动/手动更新）（2026-12-05）
 - **新增「设置 → 版本与更新」页签（[update-modal.js](./public/js/components/update-modal.js)、[settings-modal.js](./public/js/components/settings-modal.js)、[updater.mjs](./lib/updater.mjs)）**：
   - 自动识别运行环境（本地 Node 服务 / Docker 容器 / Cloudflare Workers），定期或手动对比 GitHub Releases 最新版本，发现新版时在左下角「设置」旁展示小红点提示并支持查看发行说明。

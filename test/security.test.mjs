@@ -1,16 +1,23 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COOKIE_NAME, HOST_COOKIE_NAME, signSessionToken } from '../lib/auth.mjs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { COOKIE_NAME, HOST_COOKIE_NAME, getAuthPolicy, isLoopbackIp, signSessionToken } from '../lib/auth.mjs';
 import { handleApiRequest } from '../lib/router.mjs';
 import { createEmptySnapshot } from '../lib/schema.mjs';
 import {
   CSP_API_POLICY,
   enforceHttpsRedirect,
+  isHttpsRequest,
   resetInMemoryRateLimits,
   validateSameOriginMutation
 } from '../lib/security.mjs';
 import { clearAllWorkshopLocalStorage } from '../public/js/core/projects.js';
 import { sanitizeExternalUrl } from '../public/js/utils/dom.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
 
 function createMockKvStore() {
   const store = new Map();
@@ -260,5 +267,145 @@ describe('transport, headers, CSRF, rate-limit, cookie & frontend hardening', ()
     clearAllWorkshopLocalStorage(storage);
     assert.equal(storage.rawMap.size, 1);
     assert.equal(storage.getItem('unrelated_site_setting'), 'keep-me');
+  });
+
+  it('blocks Host spoofing against Fail-Closed and HTTPS enforcement when client IP is non-loopback', async () => {
+    assert.equal(isLoopbackIp('127.0.0.1'), true);
+    assert.equal(isLoopbackIp('::1'), true);
+    assert.equal(isLoopbackIp('::ffff:127.0.0.1'), true);
+    assert.equal(isLoopbackIp('203.0.113.5'), false);
+
+    const policy = getAuthPolicy({}, 'http://localhost:4173/api/snapshot', { isLoopbackClient: false });
+    assert.equal(policy.misconfigured, true);
+
+    const httpRedirect = await handleApiRequest(
+      new Request('http://localhost:4173/api/snapshot'),
+      {},
+      { isLoopbackClient: false, clientIp: '203.0.113.5' }
+    );
+    assert.equal(httpRedirect.status, 301);
+
+    const httpsFailClosed = await handleApiRequest(
+      new Request('https://localhost:4173/api/snapshot'),
+      {},
+      { isLoopbackClient: false, clientIp: '203.0.113.5' }
+    );
+    assert.equal(httpsFailClosed.status, 503);
+    const data = await httpsFailClosed.json();
+    assert.equal(data.misconfigured, true);
+  });
+
+  it('ignores spoofed IP and X-Forwarded-Proto headers on direct Node unless trustProxy is enabled', async () => {
+    const spoofedHttps = new Request('http://novel.example.com/api/health', {
+      headers: { 'X-Forwarded-Proto': 'https' }
+    });
+    assert.equal(isHttpsRequest(spoofedHttps, { clientIp: '203.0.113.5', trustProxy: false }), false);
+    assert.equal(isHttpsRequest(spoofedHttps, { clientIp: '203.0.113.5', trustProxy: true }), true);
+
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'direct-ratelimit-test-secret'
+    };
+
+    for (let i = 1; i <= 5; i += 1) {
+      const bad = await handleApiRequest(
+        new Request('https://novel.example.com/api/auth/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': `198.51.100.${i}`,
+            'X-Forwarded-For': `198.51.100.${i}`
+          },
+          body: JSON.stringify({ password: `wrong-${i}` })
+        }),
+        env,
+        { clientIp: '203.0.113.5', trustProxy: false }
+      );
+      assert.equal(bad.status, 401);
+    }
+
+    const blocked6 = await handleApiRequest(
+      new Request('https://novel.example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.99'
+        },
+        body: JSON.stringify({ password: 'Strong!TestPassword1' })
+      }),
+      env,
+      { clientIp: '203.0.113.5', trustProxy: false }
+    );
+    assert.equal(blocked6.status, 429);
+
+    const trustedProxyOtherIp = await handleApiRequest(
+      new Request('https://novel.example.com/api/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.77'
+        },
+        body: JSON.stringify({ password: 'wrong' })
+      }),
+      env,
+      { clientIp: '127.0.0.1', trustProxy: true }
+    );
+    assert.equal(trustedProxyOtherIp.status, 401);
+  });
+
+  it('returns 400 on malformed percent-encoding, validates Notion pageId UUIDs, and enforces CSP headers in vercel.json', async () => {
+    const env = {
+      WORKSHOP_PASSWORD: 'Strong!TestPassword1',
+      SESSION_SECRET: 'malformed-route-test-secret',
+      NOTION_TOKEN: 'secret_notion_test_token',
+      NOTION_DB_CHAR: 'a8aec43384f447ed84390e8e42c2e089'
+    };
+
+    const loginRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: env.WORKSHOP_PASSWORD })
+      }),
+      env
+    );
+    const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+
+    const badMedia = await handleApiRequest(
+      new Request('https://novel.example.com/api/media/%E0%A4%A', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(badMedia.status, 400);
+
+    const badCardEncode = await handleApiRequest(
+      new Request('https://novel.example.com/api/cards/%E0%A4%A', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(badCardEncode.status, 400);
+
+    const badNotionGet = await handleApiRequest(
+      new Request('https://novel.example.com/api/cards/..%2Fusers%2Fme', { headers: { Cookie: cookie } }),
+      env
+    );
+    assert.equal(badNotionGet.status, 400);
+
+    const badNotionPatch = await handleApiRequest(
+      new Request('https://novel.example.com/api/cards/..%2Fusers%2Fme', {
+        method: 'PATCH',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ typeKey: 'char', fields: { title: 'x' } })
+      }),
+      env
+    );
+    assert.equal(badNotionPatch.status, 400);
+
+    const vercelRaw = await fs.readFile(path.join(rootDir, 'vercel.json'), 'utf8');
+    const vercelCfg = JSON.parse(vercelRaw);
+    const allRule = vercelCfg.headers?.find((h) => h.source === '/(.*)');
+    assert.ok(allRule);
+    const keys = new Set((allRule.headers || []).map((h) => h.key));
+    assert.ok(keys.has('Content-Security-Policy'));
+    assert.ok(keys.has('X-Frame-Options'));
+    assert.ok(keys.has('Strict-Transport-Security'));
   });
 });

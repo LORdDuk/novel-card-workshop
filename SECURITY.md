@@ -6,8 +6,8 @@
 
 | 版本 | 支持状态 |
 | :--- | :--- |
-| `2.0.x` | 支持安全更新 |
-| `< 2.0.0` | 建议升级至最新 `2.0.x` |
+| `2.2.x` | 支持安全更新 |
+| `< 2.2.0` | 建议升级至最新 `2.2.x` |
 
 ## 内置纵深防御模型
 
@@ -20,6 +20,8 @@
 
 - **切勿提交机密**：不要将真实 `WORKSHOP_PASSWORD`、`SESSION_SECRET`、`NOTION_TOKEN` 或你的 Cloudflare `account_id` / KV Namespace ID / D1 Database ID 写入受 Git 追踪的配置文件（如 [`wrangler.jsonc`](./wrangler.jsonc) 或 `.env.local`）。
 - **关闭默认调试域**：生产环境建议禁用 Cloudflare Workers 默认 `*.workers.dev` 与 `preview_urls`，仅通过绑定的私有自定义域名访问。
+- **反代与源 IP 信任边界（`TRUST_PROXY`）**：本地 `server.mjs` 默认仅采信真实 TCP 回环来源作为免密本机预览依据，且默认不采信未校验的 `CF-Connecting-IP` / `X-Forwarded-For` 请求头防限流绕过；如部署在 Cloudflare Tunnel、Nginx 或 Caddy 反向代理之后，请绑定容器端口到 `127.0.0.1` 并显式设置 `TRUST_PROXY=1`。
+- **公网 VPS 自更新收敛（`DISABLE_SELF_UPDATE=1`）**：暴露在公网的 Node / Docker 实例务必设置强 `WORKSHOP_PASSWORD`，并建议添加 `DISABLE_SELF_UPDATE=1` 关闭网页端一键拉取更新，改用服务器 CLI 或重建镜像升级。
 
 ## 漏洞反馈方式
 
