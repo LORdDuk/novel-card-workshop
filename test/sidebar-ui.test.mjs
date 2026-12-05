@@ -97,4 +97,24 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.sidebar-scroll\s*\{[^}]*flex:\s*1\s+1\s+auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
     assert.match(css, /\.sidebar-foot\s*\{[^}]*flex:\s*0\s+0\s+auto;/s);
   });
+
+  it('wires global Ctrl+K search, multi-tab storage notice, undo stack & cover/portrait media UI', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="btn-global-search"/);
+    assert.match(html, /id="multi-tab-banner"/);
+
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /window\.addEventListener\('storage'/);
+    assert.match(appJs, /performUndo\(/);
+    assert.match(appJs, /deleteCardWithCascade\(/);
+    assert.match(appJs, /openGlobalSearchModal\(/);
+
+    const hubJs = readText('public/js/views/projects-hub.js');
+    assert.match(hubJs, /class="project-cover-thumb"/);
+
+    const detailJs = readText('public/js/views/card-detail.js');
+    assert.match(detailJs, /findReverseReferences\(/);
+    assert.match(detailJs, /detail-gallery-grid/);
+    assert.match(detailJs, /data-lightbox-url/);
+  });
 });

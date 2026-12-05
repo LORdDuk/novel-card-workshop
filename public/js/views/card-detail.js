@@ -4,7 +4,7 @@ import {
   checkTabooWords,
   getCardType
 } from '../core/schema.js';
-import { isDoubleAgent } from '../core/store.js';
+import { findReverseReferences, isDoubleAgent } from '../core/store.js';
 import {
   ICONS,
   buildCardIndex,
@@ -14,6 +14,7 @@ import {
   sanitizeExternalUrl,
   stripEmojiLabel
 } from '../utils/dom.js';
+import { mediaUrl } from '../utils/media.js';
 
 function collectLinkedItems(typeKey, card, cardsMap, cardIndex) {
   const seen = new Set();
@@ -538,7 +539,113 @@ function renderEditFieldHtml(field, draft, cardsMap, dictionary) {
   return '';
 }
 
-function renderEditLayout(typeDef, draft, cardsMap, dictionary) {
+function renderReadOnlyGallerySection(card) {
+  const items = Array.isArray(card.gallery) ? card.gallery.filter((g) => g && g.id) : [];
+  if (items.length === 0) return '';
+  return `
+    <section class="detail-section">
+      <h2 class="detail-section-label">插画与视觉参考（${items.length}）</h2>
+      <div class="detail-gallery-grid">
+        ${items
+          .map(
+            (item) => `
+          <figure class="detail-gallery-item">
+            <button
+              type="button"
+              class="detail-gallery-thumb-btn"
+              data-lightbox-url="${escapeHtml(mediaUrl(item.id))}"
+              data-lightbox-caption="${escapeHtml(item.caption || card.title || '')}"
+              aria-label="放大查看 ${escapeHtml(item.caption || card.title || '插画')}"
+            >
+              <img src="${escapeHtml(mediaUrl(item.id))}" alt="${escapeHtml(item.caption || card.title || '插画')}" loading="lazy" />
+            </button>
+            ${item.caption ? `<figcaption class="detail-gallery-caption">${escapeHtml(item.caption)}</figcaption>` : ''}
+          </figure>
+        `
+          )
+          .join('')}
+      </div>
+    </section>
+  `;
+}
+
+function renderEditMediaPanel(typeKey, draft, state) {
+  const canUpload = Boolean(state.mediaEnabled && !state.demoMode);
+  const coverId = String(draft.coverMediaId || '').trim();
+  const galleryItems = Array.isArray(draft.gallery) ? draft.gallery : [];
+  const mainLabel = typeKey === 'char' ? '人物画像 / 立绘' : typeKey === 'loc' ? '地域地图 / 场景图' : '主视觉配图';
+
+  return `
+    <div class="media-edit-panel">
+      <div class="media-edit-block">
+        <div class="media-edit-head">
+          <span class="field-head">${escapeHtml(mainLabel)}</span>
+          <div class="media-edit-btns">
+            <input type="file" id="detail-cover-file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+            <button type="button" class="btn btn-sm" id="btn-detail-upload-cover" ${canUpload ? '' : 'disabled'}>
+              ${coverId ? '更换主图' : '上传主图'}
+            </button>
+            <button type="button" class="btn btn-sm btn-ghost ${coverId ? '' : 'hidden'}" id="btn-detail-remove-cover">移除</button>
+          </div>
+        </div>
+        <div id="detail-cover-preview-box" class="media-main-preview${typeKey === 'char' ? ' is-portrait' : ''}">
+          ${
+            coverId
+              ? `<img src="${escapeHtml(mediaUrl(coverId))}" alt="${escapeHtml(draft.title || '主图')}" />`
+              : `<span class="media-empty-hint">${
+                  state.demoMode
+                    ? '演示沙盒下不支持上传图片'
+                    : canUpload
+                      ? '自动压成高清 WebP 存入私有 R2 存储'
+                      : '当前环境未配置媒体存储'
+                }</span>`
+          }
+        </div>
+      </div>
+
+      <div class="media-edit-block">
+        <div class="media-edit-head">
+          <span id="detail-gallery-count-heading" class="field-head">插画与参考图集（${galleryItems.length}）</span>
+          <div class="media-edit-btns">
+            <input type="file" id="detail-gallery-file" accept="image/png,image/jpeg,image/webp,image/gif" multiple class="hidden" />
+            <button type="button" class="btn btn-sm" id="btn-detail-upload-gallery" ${canUpload ? '' : 'disabled'}>
+              + 添加插画
+            </button>
+          </div>
+        </div>
+        <div id="detail-gallery-edit-list" class="media-gallery-edit-list">
+          ${
+            galleryItems.length === 0
+              ? '<div class="media-empty-hint">暂无补充插画（可多选上传场景、服装、道具草图）。</div>'
+              : galleryItems
+                  .map(
+                    (g, idx) => `
+                  <div class="media-gallery-edit-item" data-gallery-idx="${idx}">
+                    <img src="${escapeHtml(mediaUrl(g.id))}" alt="" />
+                    <input
+                      type="text"
+                      class="input-control media-caption-input"
+                      data-gallery-caption-idx="${idx}"
+                      placeholder="输入图注（选填）…"
+                      value="${escapeHtml(g.caption || '')}"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost btn-danger-text"
+                      data-gallery-remove-idx="${idx}"
+                    >移除</button>
+                  </div>
+                `
+                  )
+                  .join('')
+          }
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderEditLayout(typeDef, draft, cardsMap, dictionary, state) {
   const mainKeys = new Set([
     'title',
     'stanceGoal',
@@ -582,6 +689,7 @@ function renderEditLayout(typeDef, draft, cardsMap, dictionary) {
               placeholder="可记录详细细节、备选方案与压力测试结论…"
             >${escapeHtml(draft.body || '')}</textarea>
           </div>
+          ${renderEditMediaPanel(typeDef.key, draft, state)}
         </div>
       </div>
 
@@ -613,6 +721,10 @@ export function renderCardDetailView(container, state, actions) {
   }
 
   const draft = structuredClone(sourceCard);
+  if (!Array.isArray(draft.gallery)) draft.gallery = [];
+  draft.coverMediaId = String(draft.coverMediaId || '').trim();
+  const removedMediaIds = [];
+  const reverseRefs = !editing ? findReverseReferences(state.cards, sel.typeKey, draft.id) : [];
 
   const subtitleParts = [];
   if (draft.alias) subtitleParts.push(draft.alias);
@@ -648,25 +760,70 @@ export function renderCardDetailView(container, state, actions) {
       </div>
     `;
 
+  const deleteWarningText =
+    reverseRefs.length > 0
+      ? `确定移除「${draft.title || '(未命名)'}」？将自动解除以下 ${reverseRefs.length} 处关联引用：${reverseRefs
+          .slice(0, 3)
+          .map((r) => `${r.cardTitle}(${r.fieldLabel})`)
+          .join('、')}${reverseRefs.length > 3 ? '…' : ''}`
+      : `确定要移除卡片「${draft.title || '(未命名)'}」吗？（删除后 8 秒内可按撤销恢复）`;
+
+  const hasCover = Boolean(draft.coverMediaId);
+  const isPortraitCover = sel.typeKey === 'char';
   const bodyContentHtml = editing
-    ? renderEditLayout(typeDef, draft, state.cards, state.dictionary)
+    ? renderEditLayout(typeDef, draft, state.cards, state.dictionary, state)
     : `
-      <header class="detail-header">
-        <div class="detail-meta-kicker">
-          <span>${escapeHtml(typeDef.name)}</span>
-          ${state.demoMode ? '<span class="pill-tag">示例数据</span>' : ''}
-          ${draft.code ? `<span class="tabular-nums">${escapeHtml(draft.code)}</span>` : ''}
+      <header class="detail-header${hasCover && isPortraitCover ? ' detail-header-with-media' : ''}">
+        <div class="detail-header-text">
+          <div class="detail-meta-kicker">
+            <span>${escapeHtml(typeDef.name)}</span>
+            ${state.demoMode ? '<span class="pill-tag">示例数据</span>' : ''}
+            ${draft.code ? `<span class="tabular-nums">${escapeHtml(draft.code)}</span>` : ''}
+          </div>
+          <h1 class="detail-title">${escapeHtml(draft.title || '(未命名)')}</h1>
+          ${
+            subtitleParts.length > 0
+              ? `<p class="detail-subtitle">${escapeHtml(subtitleParts.join(' · '))}</p>`
+              : ''
+          }
         </div>
-        <h1 class="detail-title">${escapeHtml(draft.title || '(未命名)')}</h1>
         ${
-          subtitleParts.length > 0
-            ? `<p class="detail-subtitle">${escapeHtml(subtitleParts.join(' · '))}</p>`
+          hasCover && isPortraitCover
+            ? `
+              <button
+                type="button"
+                class="detail-portrait-btn"
+                data-lightbox-url="${escapeHtml(mediaUrl(draft.coverMediaId))}"
+                data-lightbox-caption="${escapeHtml(draft.title || '人物立绘')}"
+                aria-label="放大查看人物画像"
+              >
+                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '人物画像')}" />
+              </button>
+            `
             : ''
         }
       </header>
 
+      ${
+        hasCover && !isPortraitCover
+          ? `
+            <div class="detail-hero-media">
+              <button
+                type="button"
+                class="detail-hero-btn"
+                data-lightbox-url="${escapeHtml(mediaUrl(draft.coverMediaId))}"
+                data-lightbox-caption="${escapeHtml(draft.title || '主视觉配图')}"
+                aria-label="放大查看主图"
+              >
+                <img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" />
+              </button>
+            </div>
+          `
+          : ''
+      }
+
       <div id="detail-delete-confirm" class="inline-alert hidden">
-        <span>确定要移除卡片「${escapeHtml(draft.title || '(未命名)')}」吗？</span>
+        <span>${escapeHtml(deleteWarningText)}</span>
         <span style="display:inline-flex;gap:8px;margin-left:12px;">
           <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-delete">确认删除</button>
           <button type="button" class="btn btn-sm" id="btn-cancel-delete">保留</button>
@@ -676,6 +833,7 @@ export function renderCardDetailView(container, state, actions) {
       <div class="detail-columns">
         <div class="detail-main-col">
           ${renderReadOnlyMain(sel.typeKey, draft, cardIndex)}
+          ${renderReadOnlyGallerySection(draft)}
         </div>
         <aside class="detail-side-col">
           ${renderReadOnlySide(sel.typeKey, draft, state, cardIndex)}
@@ -752,8 +910,159 @@ export function renderCardDetailView(container, state, actions) {
         actions.openCard(btn.dataset.openType, btn.dataset.openId);
       });
     });
+
+    container.querySelectorAll('[data-lightbox-url]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        actions.openLightbox?.(btn.dataset.lightboxUrl, btn.dataset.lightboxCaption || '');
+      });
+    });
     return;
   }
+
+  // 编辑模式媒体上传、移除与图注事件绑定
+  const coverFileEl = document.getElementById('detail-cover-file');
+  const uploadCoverBtn = document.getElementById('btn-detail-upload-cover');
+  const removeCoverBtn = document.getElementById('btn-detail-remove-cover');
+  const coverPreviewEl = document.getElementById('detail-cover-preview-box');
+
+  const refreshCoverPreview = () => {
+    if (coverPreviewEl) {
+      coverPreviewEl.innerHTML = draft.coverMediaId
+        ? `<img src="${escapeHtml(mediaUrl(draft.coverMediaId))}" alt="${escapeHtml(draft.title || '主图')}" />`
+        : `<span class="media-empty-hint">${
+            state.demoMode
+              ? '演示沙盒下不支持上传图片'
+              : state.mediaEnabled
+                ? '自动压成高清 WebP 存入私有 R2 存储'
+                : '当前环境未配置媒体存储'
+          }</span>`;
+    }
+    if (uploadCoverBtn) uploadCoverBtn.textContent = draft.coverMediaId ? '更换主图' : '上传主图';
+    if (removeCoverBtn) removeCoverBtn.classList.toggle('hidden', !draft.coverMediaId);
+  };
+
+  uploadCoverBtn?.addEventListener('click', () => coverFileEl?.click());
+  coverFileEl?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !actions.uploadMedia) return;
+    const valBox = document.getElementById('detail-validation-box');
+    uploadCoverBtn.disabled = true;
+    uploadCoverBtn.textContent = '压缩上传中…';
+    try {
+      const media = await actions.uploadMedia(file, {
+        cardId: draft.id,
+        role: sel.typeKey === 'char' ? 'portrait' : 'card-cover',
+        maxEdge: 1600
+      });
+      if (draft.coverMediaId && draft.coverMediaId !== media.id) {
+        removedMediaIds.push(draft.coverMediaId);
+      }
+      draft.coverMediaId = media.id;
+      valBox?.classList.add('hidden');
+      refreshCoverPreview();
+    } catch (err) {
+      if (valBox) {
+        valBox.textContent = err.message || '图片上传失败';
+        valBox.classList.remove('hidden');
+      }
+    } finally {
+      uploadCoverBtn.disabled = !state.mediaEnabled || state.demoMode;
+      refreshCoverPreview();
+      coverFileEl.value = '';
+    }
+  });
+
+  removeCoverBtn?.addEventListener('click', () => {
+    if (draft.coverMediaId) {
+      removedMediaIds.push(draft.coverMediaId);
+      draft.coverMediaId = '';
+    }
+    refreshCoverPreview();
+  });
+
+  const galleryFileEl = document.getElementById('detail-gallery-file');
+  const uploadGalleryBtn = document.getElementById('btn-detail-upload-gallery');
+  const galleryListEl = document.getElementById('detail-gallery-edit-list');
+  const galleryCountHeadingEl = document.getElementById('detail-gallery-count-heading');
+
+  const renderGalleryEditList = () => {
+    if (galleryCountHeadingEl) {
+      const count = Array.isArray(draft.gallery) ? draft.gallery.length : 0;
+      galleryCountHeadingEl.textContent = `插画与参考图集（${count}）`;
+    }
+    if (!galleryListEl) return;
+    if (!Array.isArray(draft.gallery) || draft.gallery.length === 0) {
+      galleryListEl.innerHTML = '<div class="media-empty-hint">暂无补充插画（可多选上传场景、服装、道具草图）。</div>';
+      return;
+    }
+    galleryListEl.innerHTML = draft.gallery
+      .map(
+        (g, idx) => `
+          <div class="media-gallery-edit-item" data-gallery-idx="${idx}">
+            <img src="${escapeHtml(mediaUrl(g.id))}" alt="" />
+            <input
+              type="text"
+              class="input-control media-caption-input"
+              data-gallery-caption-idx="${idx}"
+              placeholder="输入图注（选填）…"
+              value="${escapeHtml(g.caption || '')}"
+            />
+            <button
+              type="button"
+              class="btn btn-sm btn-ghost btn-danger-text"
+              data-gallery-remove-idx="${idx}"
+            >移除</button>
+          </div>
+        `
+      )
+      .join('');
+
+    galleryListEl.querySelectorAll('[data-gallery-caption-idx]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const i = Number(inp.dataset.galleryCaptionIdx);
+        if (draft.gallery[i]) draft.gallery[i].caption = inp.value;
+      });
+    });
+    galleryListEl.querySelectorAll('[data-gallery-remove-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.galleryRemoveIdx);
+        const [removed] = draft.gallery.splice(i, 1);
+        if (removed?.id) removedMediaIds.push(removed.id);
+        renderGalleryEditList();
+      });
+    });
+  };
+
+  renderGalleryEditList();
+  uploadGalleryBtn?.addEventListener('click', () => galleryFileEl?.click());
+  galleryFileEl?.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !actions.uploadMedia) return;
+    const valBox = document.getElementById('detail-validation-box');
+    uploadGalleryBtn.disabled = true;
+    uploadGalleryBtn.textContent = '上传中…';
+    try {
+      for (const file of files) {
+        const media = await actions.uploadMedia(file, {
+          cardId: draft.id,
+          role: 'gallery',
+          maxEdge: 1600
+        });
+        draft.gallery.push({ id: media.id, caption: '' });
+      }
+      valBox?.classList.add('hidden');
+      renderGalleryEditList();
+    } catch (err) {
+      if (valBox) {
+        valBox.textContent = err.message || '添加插画失败';
+        valBox.classList.remove('hidden');
+      }
+    } finally {
+      uploadGalleryBtn.disabled = !state.mediaEnabled || state.demoMode;
+      uploadGalleryBtn.textContent = '+ 添加插画';
+      galleryFileEl.value = '';
+    }
+  });
 
   // 编辑模式交互绑定
   const refreshTabooAlert = () => {
@@ -918,7 +1227,7 @@ export function renderCardDetailView(container, state, actions) {
 
     draft.body = document.getElementById('detail-body-md')?.value || '';
     draft._bodyLoaded = true;
-    actions.saveCard(sel.typeKey, draft);
+    actions.saveCard(sel.typeKey, draft, removedMediaIds);
   };
 
   document.getElementById('btn-detail-save')?.addEventListener('click', handleSave);

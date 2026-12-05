@@ -6,6 +6,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { detectImageMime } from './lib/media-store.mjs';
 import { handleApiRequest } from './lib/router.mjs';
 import { createEmptySnapshot } from './lib/schema.mjs';
 import { buildSecurityHeaders } from './lib/security.mjs';
@@ -16,6 +17,7 @@ const SNAPSHOT_PATH = path.join(__dirname, 'data', 'notion-snapshot.json');
 const PATCHES_DIR = path.join(__dirname, 'data', 'sync-patches');
 const LOCAL_CONFIG_PATH = path.join(__dirname, 'data', '.workshop-config.local.json');
 const LOCAL_WORKSPACE_PATH = path.join(__dirname, 'data', '.workshop-workspace.local.json');
+const LOCAL_MEDIA_DIR = path.join(__dirname, 'data', 'media');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -26,6 +28,8 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml; charset=utf-8',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon'
 };
 
@@ -182,10 +186,72 @@ async function serveStatic(reqUrl, res) {
   }
 }
 
+function createLocalMediaStore(dirPath) {
+  return {
+    kind: 'local-disk',
+    async put(meta, bytes) {
+      await fs.mkdir(dirPath, { recursive: true });
+      await fs.writeFile(path.join(dirPath, `${meta.id}.bin`), bytes);
+      await fs.writeFile(path.join(dirPath, `${meta.id}.meta.json`), JSON.stringify(meta, null, 2), 'utf8');
+    },
+    async get(mediaId) {
+      try {
+        const binPath = path.join(dirPath, `${mediaId}.bin`);
+        const metaPath = path.join(dirPath, `${mediaId}.meta.json`);
+        const [buf, metaRaw] = await Promise.all([
+          fs.readFile(binPath),
+          fs.readFile(metaPath, 'utf8').catch(() => '{}')
+        ]);
+        const meta = JSON.parse(metaRaw);
+        const bytes = new Uint8Array(buf);
+        return {
+          id: mediaId,
+          bytes,
+          mimeType: meta.mimeType || detectImageMime(bytes) || 'application/octet-stream',
+          size: bytes.byteLength,
+          etag: `"${mediaId}"`
+        };
+      } catch {
+        return null;
+      }
+    },
+    async delete(mediaId) {
+      await fs.rm(path.join(dirPath, `${mediaId}.bin`), { force: true });
+      await fs.rm(path.join(dirPath, `${mediaId}.meta.json`), { force: true });
+    },
+    async cleanupProject(projectId) {
+      if (!projectId) return 0;
+      let removed = 0;
+      try {
+        const entries = await fs.readdir(dirPath);
+        for (const name of entries) {
+          if (!name.endsWith('.meta.json')) continue;
+          const metaPath = path.join(dirPath, name);
+          try {
+            const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
+            if (meta.projectId === projectId) {
+              const id = meta.id || name.replace(/\.meta\.json$/, '');
+              await fs.rm(path.join(dirPath, `${id}.bin`), { force: true });
+              await fs.rm(metaPath, { force: true });
+              removed += 1;
+            }
+          } catch {
+            // ignore corrupt meta file
+          }
+        }
+      } catch {
+        // media dir may not exist yet
+      }
+      return removed;
+    }
+  };
+}
+
 export async function createWorkshopServer(customEnv = null) {
   const env = customEnv || (await loadDotEnvLocal());
   const runtimeConfigStore = createLocalJsonStore(LOCAL_CONFIG_PATH);
   const workspaceStore = createLocalJsonStore(LOCAL_WORKSPACE_PATH, { kind: 'local-file' });
+  const mediaStore = createLocalMediaStore(LOCAL_MEDIA_DIR);
 
   return http.createServer(async (req, res) => {
     const host = req.headers.host || '127.0.0.1';
@@ -198,7 +264,8 @@ export async function createWorkshopServer(customEnv = null) {
           readLocalSnapshot,
           saveLocalPatch,
           runtimeConfigStore,
-          workspaceStore
+          workspaceStore,
+          mediaStore
         });
         await sendWebResponse(res, webRes);
       } catch (err) {

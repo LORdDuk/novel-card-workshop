@@ -112,7 +112,8 @@ export function loadProjects(storage) {
         .filter((p) => p && typeof p === 'object' && p.id)
         .map((p) => ({
           ...p,
-          title: formatBookTitle(p.title) || '《未命名新作》'
+          title: formatBookTitle(p.title) || '《未命名新作》',
+          coverMediaId: String(p.coverMediaId || '').trim()
         }))
     : [];
 }
@@ -249,7 +250,7 @@ export function clearProjectOverlay(projectId, storage) {
   safeRemove(storage, projectAppearanceKey(projectId));
 }
 
-export function createProject({ title, seal = '', subtitle = '' }, storage) {
+export function createProject({ title, seal = '', subtitle = '', coverMediaId = '' }, storage) {
   const formattedTitle = formatBookTitle(title);
   if (!formattedTitle) {
     throw new Error('请输入书名或项目名称');
@@ -262,6 +263,7 @@ export function createProject({ title, seal = '', subtitle = '' }, storage) {
     title: formattedTitle,
     seal: String(seal || '').trim().slice(0, 2),
     subtitle: String(subtitle || '').trim() || '独立本地书目',
+    coverMediaId: String(coverMediaId || '').trim(),
     source: 'local',
     createdAt: now,
     updatedAt: now
@@ -277,7 +279,7 @@ export function createProject({ title, seal = '', subtitle = '' }, storage) {
   return entry;
 }
 
-export function updateProjectMeta(projectId, { title, seal, subtitle }, storage) {
+export function updateProjectMeta(projectId, { title, seal, subtitle, coverMediaId }, storage) {
   const projects = loadProjects(storage);
   const idx = projects.findIndex((p) => p.id === projectId);
   if (idx === -1) {
@@ -295,6 +297,7 @@ export function updateProjectMeta(projectId, { title, seal, subtitle }, storage)
     title: nextTitle,
     seal: seal !== undefined ? String(seal).trim().slice(0, 2) : current.seal,
     subtitle: subtitle !== undefined ? String(subtitle).trim() : current.subtitle,
+    coverMediaId: coverMediaId !== undefined ? String(coverMediaId || '').trim() : current.coverMediaId || '',
     updatedAt: new Date().toISOString()
   };
 
@@ -340,7 +343,8 @@ export function buildProjectExportBundle(project, cards, dictionary) {
     project: {
       title: project?.title || '未命名项目',
       seal: project?.seal || '',
-      subtitle: project?.subtitle || ''
+      subtitle: project?.subtitle || '',
+      coverMediaId: project?.coverMediaId || ''
     },
     dictionary: normalizeDictionary(dictionary),
     cards: cloneCardsMap(cards || {})
@@ -379,12 +383,13 @@ export function importProjectFromBundle(rawJson, storage) {
   const title = rawTitle || '《导入书目》';
   const seal = String(rawMeta.seal || '').trim().slice(0, 2);
   const subtitle = String(rawMeta.subtitle || '导入的独立书目').trim();
+  const coverMediaId = String(rawMeta.coverMediaId || '').trim();
 
   const cards = cloneCardsMap(bundle.cards);
   const dictionary = normalizeDictionary(bundle.dictionary || {});
   const totalCards = CARD_TYPES.reduce((sum, t) => sum + (cards[t.key]?.length || 0), 0);
 
-  const project = createProject({ title, seal, subtitle }, storage);
+  const project = createProject({ title, seal, subtitle, coverMediaId }, storage);
   saveProjectData(project.id, cloneValue(cards), dictionary, storage);
 
   return { project, totalCards };
@@ -525,7 +530,8 @@ export function hydrateFullWorkspace(workspaceDoc, storage) {
     .filter((p) => p && typeof p === 'object' && p.id)
     .map((p) => ({
       ...p,
-      title: formatBookTitle(p.title) || '《未命名新作》'
+      title: formatBookTitle(p.title) || '《未命名新作》',
+      coverMediaId: String(p.coverMediaId || '').trim()
     }));
   const incomingIds = new Set(projects.map((p) => p.id));
 

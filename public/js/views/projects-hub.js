@@ -1,5 +1,6 @@
 import { DEFAULT_PROJECT_ID, deriveSealChar } from '../core/projects.js';
 import { ICONS, escapeHtml } from '../utils/dom.js';
+import { mediaUrl } from '../utils/media.js';
 
 function formatShortTime(isoStr) {
   if (!isoStr) return '尚未编辑';
@@ -35,7 +36,11 @@ export function renderProjectsHubView(container, state, actions) {
               aria-label="${escapeHtml(isActive ? `进入「${proj.title}」总览` : `切换至「${proj.title}」`)}"
             >
               <span class="project-card-brand">
-                <span class="project-seal${isActive ? ' is-active' : ''}" aria-hidden="true">${escapeHtml(sealChar)}</span>
+                ${
+                  proj.coverMediaId
+                    ? `<img class="project-cover-thumb" src="${escapeHtml(mediaUrl(proj.coverMediaId))}" alt="${escapeHtml(proj.title)} 封面" loading="lazy" />`
+                    : `<span class="project-seal${isActive ? ' is-active' : ''}" aria-hidden="true">${escapeHtml(sealChar)}</span>`
+                }
                 <span class="project-card-titles">
                   <span class="project-card-title-row">
                     <strong class="project-card-title">${escapeHtml(proj.title)}</strong>

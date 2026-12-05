@@ -1,6 +1,7 @@
 import { stripBookTitleMarks } from '../core/projects.js';
 import { REFERENCE_TABOO_PRESET } from '../core/schema.js';
 import { escapeHtml } from '../utils/dom.js';
+import { mediaUrl } from '../utils/media.js';
 
 let activeKeyHandler = null;
 let lastFocusedBeforeModal = null;
@@ -376,15 +377,16 @@ export function openDictionaryModal({ projectTitle, dictionary, onSaveDictionary
   };
 }
 
-export function openProjectModal({ mode = 'create', project = null, onSubmit }) {
+export function openProjectModal({ mode = 'create', project = null, mediaEnabled = false, demoMode = false, onUploadCover, onSubmit }) {
   const isEdit = mode === 'edit' && Boolean(project);
   const { bodyEl, footEl } = setupModalShell(isEdit ? '编辑项目信息' : '新建小说项目');
+  let draftCoverMediaId = String(project?.coverMediaId || '').trim();
 
   bodyEl.innerHTML = `
     <p class="page-desc" style="font-size:13px;">
       ${
         isEdit
-          ? '调整这本书的案头名称、单字印章或一句话题材备注（不会影响已写好的卡片数据）。'
+          ? '调整这本书的案头名称、书籍封面、印章或一句话题材备注（不会影响已写好的卡片数据）。'
           : '新项目将从 0 张卡片的纯净空库开始，人物、势力、节拍与词典均与其他书目完全隔离。'
       }
     </p>
@@ -403,6 +405,41 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
             required
           />
           <span class="book-title-mark" aria-hidden="true">》</span>
+        </div>
+      </div>
+      <div class="form-field">
+        <span class="field-head">书籍封面（选填）</span>
+        <div class="cover-upload-row">
+          <div class="cover-upload-preview" id="proj-cover-preview">
+            ${
+              draftCoverMediaId
+                ? `<img src="${escapeHtml(mediaUrl(draftCoverMediaId))}" alt="书籍封面预览" />`
+                : '<span>暂无封面</span>'
+            }
+          </div>
+          <div class="cover-upload-controls">
+            <input type="file" id="proj-cover-file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button
+                type="button"
+                class="btn btn-sm"
+                id="btn-proj-upload-cover"
+                ${!mediaEnabled || demoMode ? 'disabled' : ''}
+              >${draftCoverMediaId ? '更换封面' : '上传封面'}</button>
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost ${draftCoverMediaId ? '' : 'hidden'}"
+                id="btn-proj-remove-cover"
+              >移除</button>
+            </div>
+            <span class="field-hint">${
+              demoMode
+                ? '演示沙盒下不支持上传封面'
+                : mediaEnabled
+                  ? '自动转为高清 WebP 存入私有 R2 存储，支持 PNG/JPG/WebP。'
+                  : '当前环境未挂载媒体存储，保留默认文字印章。'
+            }</span>
+          </div>
         </div>
       </div>
       <div class="form-field">
@@ -446,6 +483,51 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
   const sealInput = document.getElementById('proj-input-seal');
   const subtitleInput = document.getElementById('proj-input-subtitle');
   const errEl = document.getElementById('proj-form-error');
+  const coverInputEl = document.getElementById('proj-cover-file');
+  const uploadCoverBtn = document.getElementById('btn-proj-upload-cover');
+  const removeCoverBtn = document.getElementById('btn-proj-remove-cover');
+  const previewEl = document.getElementById('proj-cover-preview');
+
+  const syncCoverPreview = () => {
+    if (previewEl) {
+      previewEl.innerHTML = draftCoverMediaId
+        ? `<img src="${escapeHtml(mediaUrl(draftCoverMediaId))}" alt="书籍封面预览" />`
+        : '<span>暂无封面</span>';
+    }
+    if (uploadCoverBtn) uploadCoverBtn.textContent = draftCoverMediaId ? '更换封面' : '上传封面';
+    if (removeCoverBtn) removeCoverBtn.classList.toggle('hidden', !draftCoverMediaId);
+  };
+
+  uploadCoverBtn?.addEventListener('click', () => {
+    coverInputEl?.click();
+  });
+
+  coverInputEl?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !onUploadCover) return;
+    uploadCoverBtn.disabled = true;
+    uploadCoverBtn.textContent = '压缩上传中…';
+    if (errEl) errEl.classList.add('hidden');
+    try {
+      const media = await onUploadCover(file);
+      draftCoverMediaId = media.id;
+      syncCoverPreview();
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err.message || '封面上传失败';
+        errEl.classList.remove('hidden');
+      }
+    } finally {
+      uploadCoverBtn.disabled = !mediaEnabled || demoMode;
+      syncCoverPreview();
+      coverInputEl.value = '';
+    }
+  });
+
+  removeCoverBtn?.addEventListener('click', () => {
+    draftCoverMediaId = '';
+    syncCoverPreview();
+  });
 
   titleInput?.focus();
   document.getElementById('btn-cancel-proj').onclick = closeModal;
@@ -465,7 +547,7 @@ export function openProjectModal({ mode = 'create', project = null, onSubmit }) 
       return;
     }
 
-    onSubmit?.({ title: coreTitle, seal, subtitle });
+    onSubmit?.({ title: coreTitle, seal, subtitle, coverMediaId: draftCoverMediaId });
     closeModal();
   });
 }

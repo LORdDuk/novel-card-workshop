@@ -9,6 +9,7 @@ import {
   renderMaturityIndicator,
   stripEmojiLabel
 } from '../utils/dom.js';
+import { mediaUrl } from '../utils/media.js';
 
 function cardMatchesFilters(card, typeKey, filters, cardIndex) {
   if (filters.maturity) {
@@ -142,10 +143,12 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
   const topIdentity = getCardTopIdentity(typeDef.key, card);
   const summary = getCardSummaryText(typeDef.key, card);
   const { meta, rightText, hasPrivate } = getCardFooterMeta(typeDef.key, card, cardIndex, allClues);
+  const hasCover = Boolean(card.coverMediaId);
+  const thumbClass = typeDef.key === 'char' ? 'gallery-card-thumb is-portrait' : 'gallery-card-thumb';
 
   return `
     <article
-      class="gallery-card"
+      class="gallery-card${hasCover ? ' has-media' : ''}"
       tabindex="0"
       role="button"
       data-open-type="${escapeHtml(typeDef.key)}"
@@ -156,8 +159,17 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
         <span class="gallery-card-identity">${escapeHtml(topIdentity)}</span>
         ${statusHtml}
       </div>
-      <h2 class="gallery-card-title">${escapeHtml(card.title || '(未命名)')}</h2>
-      <p class="gallery-card-summary">${escapeHtml(summary)}</p>
+      <div class="gallery-card-body">
+        ${
+          hasCover
+            ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" />`
+            : ''
+        }
+        <div class="gallery-card-text">
+          <h2 class="gallery-card-title">${escapeHtml(card.title || '(未命名)')}</h2>
+          <p class="gallery-card-summary">${escapeHtml(summary)}</p>
+        </div>
+      </div>
       <div class="gallery-card-foot">
         <span>${escapeHtml(meta)}</span>
         <span class="gallery-card-flags">

@@ -1,6 +1,6 @@
 # 小说卡片工坊（Novel Card Workshop）— 本地与网站部署指南
 
-本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可部署到 **Cloudflare Workers（Static Assets + KV）/ Cloudflare Pages / Vercel / Netlify** 作为你的私人在线卡片工坊，并支持在页面内手动连接 Notion 作为云端数据库。
+本项目采用 **零构建、零外部依赖（无 `node_modules`）** 的 Web 标准架构，既可直接本地预览，也可部署到 **Cloudflare Workers（Static Assets + D1 + 私有 R2 + KV）/ Cloudflare Pages / Vercel / Netlify** 作为你的私人在线卡片工坊，并支持在页面内手动连接 Notion 作为云端数据库。
 
 ---
 
@@ -21,16 +21,18 @@ node server.mjs
 
 ## 二、安全机制与页面内改密说明（Fail-Closed）
 
-- **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览或本地编辑；运行 `node server.mjs` 时卡片、多书目、词典与外观会自动持久化到已 gitignore 的 `data/.workshop-workspace.local.json`，同时也支持导出 `data/sync-patches/patch-*.json`。
+- **纯本地且未配置口令 / `NOTION_TOKEN`**：允许免口令预览或本地编辑；运行 `node server.mjs` 时卡片、多书目、词典与外观会自动持久化到已 gitignore 的 `data/.workshop-workspace.local.json`，上传的封面/立绘/插画自动存入 `data/media/`，同时也支持导出 `data/sync-patches/patch-*.json`。
 - **公网域名部署 或 已配置 `NOTION_TOKEN`**：强制要求配置访问口令（初始口令可通过环境变量 `WORKSHOP_PASSWORD` 注入）。若漏配口令，所有数据接口会自动返回 `503` 锁定，杜绝私人设定与 Notion Token 暴露。
-- **纵深安全加固（v1.2.1）**：
+- **纵深安全加固（v1.2.1 – v2.0.0）**：
   - **强制 HTTPS 与安全头**：公网明文 HTTP GET/HEAD 请求自动 `301` 跳转至 HTTPS，非 HTTPS 写接口拒绝为 `403`；Worker 响应与 [`public/_headers`](./public/_headers) 统一输出 `Strict-Transport-Security`、`Content-Security-Policy`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer` 与 `Permissions-Policy`。
   - **防跨站 CSRF 与 Cookie 隔离**：写接口强校验同源 `Origin` / `Sec-Fetch-Site` / `Referer`（阻止同根域兄弟子域发起跨站写操作）；HTTPS 下会话 Cookie 使用 `__Host-` 前缀与 `SameSite=Strict`。
-  - **防爆破限流与最小暴露**：登录与改密校验连续失败 5 次触发 15 分钟 IP 限流（`429 Retry-After`，KV + 内存双层记录）；未登录态下 `/api/health` 与 `/api/auth/me` 仅返回最小必要字段。
-- **Cloudflare KV 云端工作区同步**：当 Worker / Pages 绑定 **`WORKSHOP_KV`** 时，KV 会同时持久保存两类数据：
-  - `workshop:runtime-config:v1`：页面内自定义的 PBKDF2 口令哈希与 AES-256-GCM 加密的 Notion 凭据；
-  - `workshop:workspace:v1`：全量卡片、多书目项目、词典规则与外观设置（在 Cloudflare KV 环境下经 **AES-256-GCM 静态加密** 后落盘，向下兼容历史明文记录并带修订号乐观锁冲突检测）。
-  - 首次升级后访问页面若浏览器本地已有未同步草稿，会自动无损迁移上传到 KV。
+  - **私有 R2 媒体防护**：所有上传图片必须通过魔数校验（仅放行 `PNG` / `JPEG` / `WebP` / `GIF`，拒绝 SVG/HTML），私有 R2 桶关闭公开访问 `r2.dev` 域名，读写均强制经过鉴权 `/api/media/*` 路由（未登录恒返 `401`），读取返回 `sandbox` CSP 与 `nosniff`。
+  - **防爆破限流与边缘 WAF 建议**：登录与改密校验连续失败 5 次触发 15 分钟 IP 限流（`429 Retry-After`，KV + 内存双层记录）；公网建议按主机名配置仅针对工坊子域的 Cloudflare WAF 自定义规则（拦截 `.php` / `.env` / `.git` / `wp-*` 等扫描路径）以及 `POST /api/auth/login` 边缘限速（避免开启影响同区其它监控子域的全区 Bot Fight Mode）。
+- **Cloudflare D1 + KV 云端工作区同步与无损平滑迁移**：
+  - 当 Worker 绑定 **`WORKSHOP_DB`（D1）** 时，工坊会按书目行存储（`workshop_projects` 与 `workshop_meta`），每条书目经 **AES-256-GCM 静态加密** 后落盘，突破单 KV 值容量限制；
+  - 首次从旧版 KV-only 升级后读写 `/api/workspace`，后端自动将 **`WORKSHOP_KV`** 中的历史 `workshop:workspace:v1` 无损迁移进 D1，且保留 KV 中的原始备份不删除；
+  - **`WORKSHOP_KV`** 继续持久保存 `workshop:runtime-config:v1`（PBKDF2 口令哈希与 AES-256-GCM 加密的 Notion 凭据）与防爆破计数器。
+  - 若浏览器本地已有未同步草稿，首次登录也会自动无损合并/上传到云端。
 - **页面内随时更改口令**：
   - 登录后点击侧栏左下角「**账户与集成 → 账户与口令**」，即可输入当前口令并更改为你自己的新口令，或使用自带的**随机强口令生成器**（20 位高熵密码）。
   - Cloudflare 端需为 Worker / Pages 绑定名为 **`WORKSHOP_KV`** 的 KV Namespace；新口令经 `PBKDF2-SHA256` 单向哈希写入 KV，旧口令与旧设备 Cookie 会立即失效，当前浏览器会话自动无感续签。
@@ -55,17 +57,19 @@ node server.mjs
 
 将 `card-workshop/` 推送到 Git 仓库（如果它是主仓库的子目录，在平台中把 **Root Directory** 设为 `card-workshop`）。**无需配置 Build Command**。
 
-### 1. Cloudflare Workers + Static Assets（推荐，含页面内配置持久化）
-1. 在 Cloudflare 创建一个 KV Namespace（例如 `novel-card-workshop-kv`），将 ID 填入 [`wrangler.jsonc`](./wrangler.jsonc)（已预配置 `worker.mjs`、Static Assets `/api/*` 优先路由与观测日志）。
-2. 设置 Secrets：`WORKSHOP_PASSWORD`（建议 20 位以上随机强口令）与 `SESSION_SECRET`（建议 32 字节以上随机 Hex）。
-3. 绑定 KV Namespace 到变量名 **`WORKSHOP_KV`**。
-4. 使用 `npx wrangler deploy`（或 Cloudflare API）部署并绑定自定义域名（例如 `novel.你的域名.com`）。
+### 1. Cloudflare Workers + Static Assets + D1 + R2（推荐，v2.0.0 完整体验）
+1. **KV Namespace**：创建一个 KV Namespace（例如 `novel-card-workshop-kv`），绑定变量名 **`WORKSHOP_KV`**。
+2. **D1 Database**：创建一个 D1 数据库（例如 `novel-card-workshop-db`），绑定变量名 **`WORKSHOP_DB`**（所需表 `workshop_meta` / `workshop_projects` / `workshop_media` 会在首次请求时自动建表初始化）。
+3. **私有 R2 Bucket**：在 Cloudflare Dashboard 开通 R2 后创建一个私有存储桶（例如 `novel-card-workshop-media`），**保持关闭 `r2.dev` 公开访问**，绑定变量名 **`WORKSHOP_R2`**。
+4. **配置绑定**：在部署时（或参考 [`wrangler.jsonc`](./wrangler.jsonc) 中的注释占位块，勿将真实 Account/KV/D1 UUID 提交到公开仓库）填好 `kv_namespaces`、`d1_databases` 与 `r2_buckets`。
+5. **设置 Secrets**：注入 `WORKSHOP_PASSWORD`（建议 20 位以上随机强口令）与 `SESSION_SECRET`（建议 32 字节以上随机 Hex）。
+6. **部署与自定义域名**：运行 `npx wrangler deploy`（禁用 `workers_dev` 与 `preview_urls`），并绑定自定义域名（例如 `novel.你的域名.com`），再按需添加针对该主机名的免费 WAF 自定义规则与登录接口限速规则。
 
 ### 2. Cloudflare Pages
 - **Build command**：留空
 - **Build output directory**：`public`
 - 平台会自动识别 [`functions/api/[[path]].js`](./functions/api/%5B%5Bpath%5D%5D.js)。
-- 在 **Settings → Environment variables** 填入 `WORKSHOP_PASSWORD` 与 `SESSION_SECRET`（Production 与 Preview 都填），并在 **Settings → Bindings** 绑定 KV Namespace **`WORKSHOP_KV`**，重新部署即可。
+- 在 **Settings → Environment variables** 填入 `WORKSHOP_PASSWORD` 与 `SESSION_SECRET`（Production 与 Preview 都填），并在 **Settings → Bindings** 绑定 KV **`WORKSHOP_KV`**、D1 **`WORKSHOP_DB`** 与 R2 **`WORKSHOP_R2`**（其中后两项可选，不绑时自动降级为 KV 兜底），重新部署即可。
 
 ### 3. Vercel
 - **Framework Preset**：`Other`

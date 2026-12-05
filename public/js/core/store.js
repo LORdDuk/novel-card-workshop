@@ -199,3 +199,170 @@ export function generateLocalCardId(typeKey, existingList = []) {
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
   return `local_${prefix.toLowerCase()}_${existingList.length + 1}_${rand}`;
 }
+
+/**
+ * 扫描全库中引用指定目标卡片的反向关系列表（删卡预警与级联清理共用）
+ */
+export function findReverseReferences(cardsMap = {}, targetTypeKey, targetCardId) {
+  const refs = [];
+  if (!targetTypeKey || !targetCardId) return refs;
+
+  for (const tDef of CARD_TYPES) {
+    const list = Array.isArray(cardsMap[tDef.key]) ? cardsMap[tDef.key] : [];
+    const relFields = tDef.fields.filter((f) => f.type === 'relation' && f.target === targetTypeKey);
+    if (relFields.length === 0) continue;
+
+    for (const card of list) {
+      if (!card || (tDef.key === targetTypeKey && card.id === targetCardId)) continue;
+      for (const f of relFields) {
+        const val = card[f.key];
+        const hit = f.multiple
+          ? Array.isArray(val) && val.includes(targetCardId)
+          : val === targetCardId;
+        if (hit) {
+          refs.push({
+            typeKey: tDef.key,
+            typeName: tDef.name,
+            cardId: card.id,
+            cardTitle: card.title || '(未命名)',
+            fieldKey: f.key,
+            fieldLabel: f.label
+          });
+        }
+      }
+    }
+  }
+  return refs;
+}
+
+/**
+ * 级联删除卡片并自动解除全库中的反向关系引用，绝不留下悬空 ID
+ */
+export function deleteCardWithCascade(cardsMap = {}, targetTypeKey, targetCardId) {
+  const nextCards = cloneCardsMap(cardsMap);
+  const targetList = Array.isArray(nextCards[targetTypeKey]) ? nextCards[targetTypeKey] : [];
+  const removedCard = targetList.find((c) => c.id === targetCardId) || null;
+  nextCards[targetTypeKey] = targetList.filter((c) => c.id !== targetCardId);
+
+  const clearedRefs = [];
+  for (const tDef of CARD_TYPES) {
+    const relFields = tDef.fields.filter((f) => f.type === 'relation' && f.target === targetTypeKey);
+    if (relFields.length === 0) continue;
+    for (const card of nextCards[tDef.key] || []) {
+      for (const f of relFields) {
+        if (f.multiple && Array.isArray(card[f.key]) && card[f.key].includes(targetCardId)) {
+          card[f.key] = card[f.key].filter((id) => id !== targetCardId);
+          clearedRefs.push({
+            typeKey: tDef.key,
+            cardId: card.id,
+            cardTitle: card.title || '(未命名)',
+            fieldKey: f.key,
+            fieldLabel: f.label
+          });
+        } else if (!f.multiple && card[f.key] === targetCardId) {
+          card[f.key] = '';
+          clearedRefs.push({
+            typeKey: tDef.key,
+            cardId: card.id,
+            cardTitle: card.title || '(未命名)',
+            fieldKey: f.key,
+            fieldLabel: f.label
+          });
+        }
+      }
+    }
+  }
+
+  return { nextCards, removedCard, clearedRefs };
+}
+
+function buildSearchExcerpt(text, queryLower) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+  if (!queryLower) return clean.slice(0, 88);
+  const idx = clean.toLowerCase().indexOf(queryLower);
+  if (idx === -1) return '';
+  const start = Math.max(0, idx - 22);
+  const end = Math.min(clean.length, idx + queryLower.length + 54);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
+}
+
+/**
+ * 跨 7 类设定卡库零依赖全文搜索（按标题/别名/编码/字段与正文优先级排序）
+ */
+export function searchAllCards(cardsMap = {}, rawQuery = '', { showPrivate = true, limit = 36 } = {}) {
+  const query = String(rawQuery || '').trim();
+  const qLower = query.toLowerCase();
+  const hits = [];
+
+  for (const tDef of CARD_TYPES) {
+    const list = Array.isArray(cardsMap[tDef.key]) ? cardsMap[tDef.key] : [];
+    const shortType = tDef.name.replace(/与.+$/, '');
+
+    for (const card of list) {
+      if (!card) continue;
+      const title = String(card.title || '(未命名)');
+      const alias = String(card.alias || '');
+      const code = String(card.code || '');
+
+      let score = 0;
+      let snippet = '';
+
+      if (!qLower) {
+        score = 1;
+        const fallbackField = tDef.fields.find((f) => f.key !== 'title' && typeof card[f.key] === 'string' && card[f.key].trim());
+        snippet = buildSearchExcerpt((fallbackField && card[fallbackField.key]) || card.body || '', '');
+      } else {
+        if (title.toLowerCase().includes(qLower)) {
+          score = title.toLowerCase().startsWith(qLower) ? 120 : 100;
+        } else if (alias.toLowerCase().includes(qLower) || code.toLowerCase().includes(qLower)) {
+          score = 80;
+          snippet = [code, alias].filter(Boolean).join(' · ');
+        }
+
+        const searchableValues = [];
+        for (const f of tDef.fields) {
+          if (f.key === 'title' || f.type === 'relation') continue;
+          if (!showPrivate && f.key === 'privateScale') continue;
+          const v = card[f.key];
+          if (Array.isArray(v)) searchableValues.push(v.join(' '));
+          else if (v != null && v !== '') searchableValues.push(String(v));
+        }
+        if (card.body) searchableValues.push(String(card.body));
+        if (Array.isArray(card.gallery)) {
+          card.gallery.forEach((g) => {
+            if (g?.caption) searchableValues.push(String(g.caption));
+          });
+        }
+
+        for (const val of searchableValues) {
+          const ex = buildSearchExcerpt(val, qLower);
+          if (ex) {
+            if (score === 0) score = 50;
+            if (!snippet) snippet = ex;
+            break;
+          }
+        }
+        if (!snippet && score > 0) {
+          const fallbackField = tDef.fields.find((f) => f.key !== 'title' && typeof card[f.key] === 'string' && card[f.key].trim());
+          snippet = buildSearchExcerpt((fallbackField && card[fallbackField.key]) || card.body || '', '');
+        }
+      }
+
+      if (score > 0) {
+        hits.push({
+          score,
+          typeKey: tDef.key,
+          typeName: shortType,
+          id: card.id,
+          title,
+          snippet,
+          card
+        });
+      }
+    }
+  }
+
+  hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title, 'zh-Hans-CN'));
+  return hits.slice(0, limit);
+}

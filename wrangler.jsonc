@@ -23,8 +23,14 @@
       "persist": true
     }
   }
-  // 绑定 WORKSHOP_KV 后即可永久保存全部卡片、多书目、词典、外观偏好，以及自定义访问口令与「连接 Notion」凭据：
+  // 绑定 WORKSHOP_KV（鉴权配置与限流）、WORKSHOP_DB（D1 多书结构化主库）与 WORKSHOP_R2（私有封面/人物立绘/插画存储）：
   // "kv_namespaces": [
   //   { "binding": "WORKSHOP_KV", "id": "<YOUR_KV_NAMESPACE_ID>" }
+  // ],
+  // "d1_databases": [
+  //   { "binding": "WORKSHOP_DB", "database_name": "novel-card-workshop-db", "database_id": "<YOUR_D1_DATABASE_ID>" }
+  // ],
+  // "r2_buckets": [
+  //   { "binding": "WORKSHOP_R2", "bucket_name": "novel-card-workshop-media" }
   // ]
 }

@@ -117,6 +117,10 @@
               <span>全部项目</span>
               <span class="nav-count tabular-nums" id="projects-count-badge"></span>
             </button>
+            <button type="button" class="nav-item" id="btn-global-search" title="全库检索所有卡片与正文（Ctrl+K）">
+              <span>搜索卡片</span>
+              <kbd class="kbd-hint">Ctrl K</kbd>
+            </button>
           </div>
         </nav>
 
@@ -220,6 +224,13 @@
       </aside>
 
       <main id="workspace-main" class="workspace-main" tabindex="-1">
+        <div id="multi-tab-banner" class="multitab-banner hidden" role="status" aria-live="polite">
+          <span>检测到另一个浏览器标签页已修改数据，为防止互相覆盖，建议载入最新改动。</span>
+          <div class="multitab-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-multitab-reload">立即载入最新</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-multitab-dismiss">忽略</button>
+          </div>
+        </div>
         <div class="workspace-inner" id="workspace-inner"></div>
       </main>
     </div>
