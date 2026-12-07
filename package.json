@@ -1,6 +1,6 @@
 {
   "name": "novel-card-workshop",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "纸墨极简、零依赖的长篇小说卡片工坊 — 7 类设定卡、角色立绘与封面图库、双轨排章、四透镜关系图谱、多书隔离与 D1/R2 云端或 Docker 自托管 | Zero-dependency novel worldbuilding & plotting workbench",
   "license": "MIT",
   "repository": "https://github.com/LORdDuk/novel-card-workshop",

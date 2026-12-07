@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-82%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="82 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-86%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="86 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/Release-v2.3.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.3.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/Release-v2.4.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.4.0" /></a>
 </p>
 
 <p>
@@ -91,7 +91,7 @@
 
 | 模块 / 功能 | 说明 |
 | :--- | :--- |
-| **分层关系图谱** | 提供「权力与人物 / 人物与舞台 / 剧情与伏笔 / 单卡透视」四重分层透镜；静止隐藏连线标签降噪，点击高亮关联路径与右侧检视栏 |
+| **分层关系图谱** | 「权力与人物」采用可折叠**阵营嵌套分区 + 按需跨组暗桩弧线**，其余透镜支持**1/2 跳单卡透视**、**静默绕行平滑弧**、长列紧凑模式以及阵营/界域/卷次/核心角色/孤立过滤，上百角色仍井然有序 |
 | **双轨排章板** | 按叙述拍序拖拽或使用键盘重排章节节拍（自动重算 `10, 20, 30…`），对照世界真实时间线核查信息差 |
 | **势力 × 阵营矩阵** | 按阵营纵览旗下组织，对比公开议程与暗地布局，并标出潜伏于他处的双面人物 |
 | **伏笔雷达** | 按 `待拍板 / 暂定方向 / 已埋设待回收 / 已确认闭合` 分列管理，红色预警尚未绑定回收节拍的伏笔 |
@@ -140,7 +140,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.3.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.4.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -162,7 +162,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 14 个套件、82 项断言）
+# 等价于 node --test test/*.test.mjs（共 15 个套件、86 项断言）
 ```
 
 ---
