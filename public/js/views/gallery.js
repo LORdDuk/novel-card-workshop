@@ -182,6 +182,39 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
   `;
 }
 
+function renderCompactCardRow(typeDef, card, cardIndex, showPrivate, allClues) {
+  const statusHtml =
+    typeDef.key === 'clue' ? renderClueStatusIndicator(card.status) : renderMaturityIndicator(card.maturity);
+  const topIdentity = getCardTopIdentity(typeDef.key, card);
+  const { meta, rightText, hasPrivate } = getCardFooterMeta(typeDef.key, card, cardIndex, allClues);
+
+  return `
+    <div
+      class="roster-row"
+      data-deck="${escapeHtml(typeDef.key)}"
+      tabindex="0"
+      role="button"
+      data-open-type="${escapeHtml(typeDef.key)}"
+      data-open-id="${escapeHtml(card.id)}"
+      aria-label="打开卡片 ${escapeHtml(card.title || '(未命名)')}"
+    >
+      <div class="roster-col-id">
+        <span class="roster-deck-dot" aria-hidden="true"></span>
+        <span class="roster-identity" title="${escapeHtml(topIdentity)}">${escapeHtml(topIdentity)}</span>
+      </div>
+      <div class="roster-col-title">
+        <span class="roster-title" title="${escapeHtml(card.title || '(未命名)')}">${escapeHtml(card.title || '(未命名)')}</span>
+      </div>
+      <div class="roster-col-meta" title="${escapeHtml(meta)}">${escapeHtml(meta || '—')}</div>
+      <div class="roster-col-status">${statusHtml}</div>
+      <div class="roster-col-flags">
+        ${hasPrivate && showPrivate ? `<span class="roster-lock-icon" title="含私有笔记">${ICONS.lock}</span>` : ''}
+        ${rightText ? `<span class="tabular-nums">${escapeHtml(rightText)}</span>` : ''}
+      </div>
+    </div>
+  `;
+}
+
 function renderCardsAreaHtml(activeType, rawList, state, cardIndex) {
   const filtered = rawList.filter((card) =>
     cardMatchesFilters(card, activeType.key, state.filters, cardIndex)
@@ -197,6 +230,20 @@ function renderCardsAreaHtml(activeType, rawList, state, cardIndex) {
     });
   }
   const allClues = state.cards.clue || [];
+  if (state.galleryDensity === 'compact') {
+    return `
+      <div class="card-roster">
+        <div class="roster-head">
+          <span>定位 / 标识</span>
+          <span>名称</span>
+          <span>归属 / 概要</span>
+          <span>状态</span>
+          <span class="roster-head-right">关联</span>
+        </div>
+        ${filtered.map((card) => renderCompactCardRow(activeType, card, cardIndex, state.showPrivate, allClues)).join('')}
+      </div>
+    `;
+  }
   return `
     <div class="card-grid">
       ${filtered.map((card) => renderSingleCard(activeType, card, cardIndex, state.showPrivate, allClues)).join('')}
@@ -240,67 +287,97 @@ export function renderGalleryView(container, state, actions) {
   for (const b of state.cards.beat || []) if (b.worldTrack) realms.add(b.worldTrack);
 
   const showToolbar = rawList.length > 0 || hasFilters;
+  const density = state.galleryDensity === 'compact' ? 'compact' : 'comfortable';
+  const activeSecondaryCount =
+    (state.filters.maturity ? 1 : 0) +
+    (state.filters.realm ? 1 : 0) +
+    (state.filters.campId ? 1 : 0) +
+    (density === 'compact' ? 1 : 0) +
+    (activeType.key === 'char' && !state.showPrivate ? 1 : 0);
 
   const toolbarHtml = showToolbar
     ? `
-      <div class="toolbar-row">
-        <label class="search-field">
-          ${ICONS.search}
-          <input
-            id="gallery-filter-query"
-            type="search"
-            autocomplete="off"
-            aria-label="搜索卡片"
-            placeholder="搜索卡名、身份、钩子、信息差或私有笔记…"
-            value="${escapeHtml(state.filters.query)}"
-          />
-        </label>
-        <select id="gallery-filter-maturity" class="filter-select" aria-label="按成熟度筛选">
-          <option value="">成熟度</option>
-          ${[...MATURITY_OPTIONS, ...CLUE_STATUS_OPTIONS]
-            .map(
-              (m) =>
-                `<option value="${escapeHtml(m)}" ${state.filters.maturity === m ? 'selected' : ''}>${escapeHtml(
-                  stripEmojiLabel(m)
-                )}</option>`
-            )
-            .join('')}
-        </select>
-        <select id="gallery-filter-realm" class="filter-select" aria-label="按世界或界域筛选">
-          <option value="">世界线 / 界域</option>
-          ${Array.from(realms)
-            .map(
-              (r) =>
-                `<option value="${escapeHtml(r)}" ${state.filters.realm === r ? 'selected' : ''}>${escapeHtml(r)}</option>`
-            )
-            .join('')}
-        </select>
-        <select id="gallery-filter-camp" class="filter-select" aria-label="按阵营筛选">
-          <option value="">阵营</option>
-          ${(state.cards.camp || [])
-            .map(
-              (c) =>
-                `<option value="${escapeHtml(c.id)}" ${state.filters.campId === c.id ? 'selected' : ''}>${escapeHtml(
-                  c.title
-                )}</option>`
-            )
-            .join('')}
-        </select>
-        ${
-          activeType.key === 'char'
-            ? `<button type="button" class="switch-btn" id="gallery-private-switch" role="switch" aria-checked="${
-                state.showPrivate ? 'true' : 'false'
-              }">
-                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-                <span>显示私有笔记</span>
-              </button>`
-            : ''
-        }
-        ${
-          hasFilters
-            ? `<button type="button" class="text-link-btn is-sm" id="gallery-clear-btn">清空</button>`
-            : ''
-        }
+      <div class="toolbar-row gallery-toolbar">
+        <div class="toolbar-primary">
+          <label class="search-field">
+            ${ICONS.search}
+            <input
+              id="gallery-filter-query"
+              type="search"
+              autocomplete="off"
+              aria-label="搜索卡片"
+              placeholder="搜索卡名、身份、钩子、信息差或私有笔记…"
+              value="${escapeHtml(state.filters.query)}"
+            />
+          </label>
+          <button
+            type="button"
+            id="gallery-mobile-filter-toggle"
+            class="btn btn-sm mobile-filter-toggle-btn${state.mobileFilterDrawerOpen || activeSecondaryCount > 0 ? ' is-active' : ''}"
+            aria-expanded="${state.mobileFilterDrawerOpen ? 'true' : 'false'}"
+            aria-controls="gallery-secondary-filters"
+          >
+            ${ICONS.filter}
+            <span>筛选${activeSecondaryCount > 0 ? ` (${activeSecondaryCount})` : ''}</span>
+          </button>
+        </div>
+        <div id="gallery-secondary-filters" class="toolbar-secondary${state.mobileFilterDrawerOpen ? ' is-open' : ''}">
+          <select id="gallery-filter-maturity" class="filter-select" aria-label="按成熟度筛选">
+            <option value="">成熟度</option>
+            ${[...MATURITY_OPTIONS, ...CLUE_STATUS_OPTIONS]
+              .map(
+                (m) =>
+                  `<option value="${escapeHtml(m)}" ${state.filters.maturity === m ? 'selected' : ''}>${escapeHtml(
+                    stripEmojiLabel(m)
+                  )}</option>`
+              )
+              .join('')}
+          </select>
+          <select id="gallery-filter-realm" class="filter-select" aria-label="按世界或界域筛选">
+            <option value="">世界线 / 界域</option>
+            ${Array.from(realms)
+              .map(
+                (r) =>
+                  `<option value="${escapeHtml(r)}" ${state.filters.realm === r ? 'selected' : ''}>${escapeHtml(r)}</option>`
+              )
+              .join('')}
+          </select>
+          <select id="gallery-filter-camp" class="filter-select" aria-label="按阵营筛选">
+            <option value="">阵营</option>
+            ${(state.cards.camp || [])
+              .map(
+                (c) =>
+                  `<option value="${escapeHtml(c.id)}" ${state.filters.campId === c.id ? 'selected' : ''}>${escapeHtml(
+                    c.title
+                  )}</option>`
+              )
+              .join('')}
+          </select>
+          ${
+            activeType.key === 'char'
+              ? `<button type="button" class="switch-btn" id="gallery-private-switch" role="switch" aria-checked="${
+                  state.showPrivate ? 'true' : 'false'
+                }">
+                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                  <span>显示私有笔记</span>
+                </button>`
+              : ''
+          }
+          <div class="segmented-control gallery-density-switch" role="group" aria-label="列表显示密度">
+            <button type="button" class="segmented-btn" data-gallery-density="comfortable" aria-pressed="${
+              density === 'comfortable' ? 'true' : 'false'
+            }">宽松卡片</button>
+            <button type="button" class="segmented-btn" data-gallery-density="compact" aria-pressed="${
+              density === 'compact' ? 'true' : 'false'
+            }">紧凑名录</button>
+          </div>
+          ${
+            hasFilters
+              ? `<button type="button" class="text-link-btn is-sm" id="gallery-clear-btn">清空</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-sm btn-primary mobile-drawer-done-btn" id="gallery-mobile-drawer-done">完成</button>
+        </div>
       </div>
     `
     : '';
@@ -366,5 +443,16 @@ export function renderGalleryView(container, state, actions) {
   });
   document.getElementById('gallery-clear-btn')?.addEventListener('click', () => {
     actions.clearFilters();
+  });
+  document.getElementById('gallery-mobile-filter-toggle')?.addEventListener('click', () => {
+    actions.toggleMobileFilterDrawer();
+  });
+  document.getElementById('gallery-mobile-drawer-done')?.addEventListener('click', () => {
+    actions.toggleMobileFilterDrawer(false);
+  });
+  container.querySelectorAll('[data-gallery-density]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.setGalleryDensity(btn.dataset.galleryDensity);
+    });
   });
 }

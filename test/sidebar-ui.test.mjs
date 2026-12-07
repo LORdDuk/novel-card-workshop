@@ -309,4 +309,57 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     const dependabotYml = readText('.github/dependabot.yml');
     assert.match(dependabotYml, /github-actions/);
   });
+
+  it('ships v2.5.0 UI craft polish: sidebar icons, recent slips, compact roster, secret seal, beat spine & mobile filter drawer', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="btn-settings"[\s\S]*class="foot-action-icon"/);
+    assert.match(html, /id="btn-sync"[\s\S]*class="foot-action-icon"/);
+    assert.match(html, /id="btn-logout"[\s\S]*class="foot-action-icon"/);
+
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /ha_workshop_gallery_density_v1/);
+    assert.match(appJs, /ha_workshop_recent_cards_v1/);
+    assert.match(appJs, /setGalleryDensity:/);
+    assert.match(appJs, /toggleMobileFilterDrawer:/);
+    assert.match(appJs, /setBeatTraceClue:/);
+
+    const domJs = readText('public/js/utils/dom.js');
+    assert.match(domJs, /formatRelativeTime\(/);
+    assert.match(domJs, /class="empty-seal/);
+    assert.match(domJs, /filter:\s*`<svg/);
+
+    const overviewJs = readText('public/js/views/overview.js');
+    assert.match(overviewJs, /今日案头 · 最近编辑便签/);
+    assert.match(overviewJs, /class="recent-slip-card"/);
+
+    const galleryJs = readText('public/js/views/gallery.js');
+    assert.match(galleryJs, /class="card-roster"/);
+    assert.match(galleryJs, /class="roster-row"/);
+    assert.match(galleryJs, /id="gallery-mobile-filter-toggle"/);
+    assert.match(galleryJs, /data-gallery-density="compact"/);
+
+    const detailJs = readText('public/js/views/card-detail.js');
+    assert.match(detailJs, /id="btn-detail-toggle-private"/);
+    assert.match(detailJs, /class="private-seal-badge"/);
+    assert.match(detailJs, /class="contrast-sealed-mask"/);
+    assert.match(detailJs, /detail-wrap\$\{editing \? '' : ' is-reading'\}/);
+
+    const beatJs = readText('public/js/views/beat-board.js');
+    assert.match(beatJs, /class="beat-list is-spine-timeline"/);
+    assert.match(beatJs, /class="beat-spine-node is-\$\{spineState\.key\}"/);
+    assert.match(beatJs, /clue-tag is-plant/);
+    assert.match(beatJs, /clue-tag is-payoff/);
+    assert.match(beatJs, /data-clue-trace=/);
+    assert.match(beatJs, /class="beat-trace-banner"/);
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /--paper-lamp-glow:/);
+    assert.match(css, /:root,\s*\[data-theme='xuan'\][\s\S]*inset 0 1px 0 rgba\(255,\s*255,\s*255,\s*0\.68\)/);
+    assert.match(css, /:is\(\[data-theme='charcoal'\][\s\S]*\.gsearch-box[\s\S]*backdrop-filter:\s*blur\(12px\)/);
+    assert.match(css, /\.empty-seal\s*\{/);
+    assert.match(css, /\.recent-slips-grid\s*\{/);
+    assert.match(css, /\.card-roster\s*\{/);
+    assert.match(css, /\.toolbar-secondary\.is-open\s*\{/);
+    assert.match(css, /\.beat-spine-rail\s*\{/);
+  });
 });

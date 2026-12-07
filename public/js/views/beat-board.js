@@ -17,10 +17,31 @@ function getBeatClues(clues = [], beatId) {
   return { planted, payoff };
 }
 
-function renderBeatRow(beat, index, total, cardIndex, clues, draggable) {
+function getBeatSpineState(beat) {
+  const raw = String(beat?.draftStatus || '').trim();
+  if (raw === '本地已成稿' || raw === '已成稿') {
+    return { key: 'done', label: raw };
+  }
+  if (raw === '本地草稿中' || raw === '细纲就绪' || raw === '草稿中') {
+    return { key: 'draft', label: raw };
+  }
+  return { key: 'outline', label: raw || '仅大纲节拍' };
+}
+
+function renderBeatRow(beat, index, total, cardIndex, clues, draggable, traceClueId = null) {
   const { planted, payoff } = getBeatClues(clues, beat.id);
   const charsHtml = renderRelationLinks(cardIndex, beat.charIds, 'char');
   const locsHtml = renderRelationLinks(cardIndex, beat.locIds, 'loc');
+  const spineState = getBeatSpineState(beat);
+  const hasTraceMatch = Boolean(
+    traceClueId &&
+      (planted.some((c) => c.id === traceClueId) || payoff.some((c) => c.id === traceClueId))
+  );
+  const traceItemClass = traceClueId
+    ? hasTraceMatch
+      ? ' is-clue-highlighted'
+      : ' is-clue-dimmed'
+    : '';
 
   const controlsHtml = draggable
     ? `
@@ -46,66 +67,82 @@ function renderBeatRow(beat, index, total, cardIndex, clues, draggable) {
     : '';
 
   return `
-    <article
-      class="beat-row${draggable ? ' is-draggable' : ''}"
-      draggable="${draggable ? 'true' : 'false'}"
-      data-beat-id="${escapeHtml(beat.id)}"
-    >
-      <div class="beat-head">
-        <div class="beat-id-group">
-          <span class="beat-order">#${escapeHtml(beat.order ?? '-')}</span>
-          <button type="button" class="beat-title-btn" data-open-type="beat" data-open-id="${escapeHtml(beat.id)}">
-            ${escapeHtml(beat.title || '(未命名节拍)')}
-          </button>
-          ${renderMaturityIndicator(beat.maturity)}
+    <div class="beat-timeline-item${traceItemClass}">
+      <div class="beat-spine-rail" aria-hidden="true">
+        <span class="beat-spine-node is-${spineState.key}" title="正文进度：${escapeHtml(spineState.label)}"></span>
+        <span class="beat-spine-line"></span>
+      </div>
+      <article
+        class="beat-row${draggable ? ' is-draggable' : ''}${traceItemClass}"
+        draggable="${draggable ? 'true' : 'false'}"
+        data-beat-id="${escapeHtml(beat.id)}"
+      >
+        <div class="beat-head">
+          <div class="beat-id-group">
+            <span class="beat-order">#${escapeHtml(beat.order ?? '-')}</span>
+            <button type="button" class="beat-title-btn" data-open-type="beat" data-open-id="${escapeHtml(beat.id)}">
+              ${escapeHtml(beat.title || '(未命名节拍)')}
+            </button>
+            ${renderMaturityIndicator(beat.maturity)}
+          </div>
+          ${controlsHtml}
         </div>
-        ${controlsHtml}
-      </div>
 
-      <div class="beat-meta">
-        <span>世界时间：${escapeHtml(beat.inWorldTime || '未定')}</span>
-        ${beat.worldTrack ? `<span>世界线：${escapeHtml(beat.worldTrack)}</span>` : ''}
-        ${beat.draftStatus ? `<span>正文状态：${escapeHtml(beat.draftStatus)}</span>` : ''}
-        ${beat.localFileRef ? `<span>本地稿：${escapeHtml(beat.localFileRef)}</span>` : ''}
-      </div>
+        <div class="beat-meta">
+          <span>世界时间：${escapeHtml(beat.inWorldTime || '未定')}</span>
+          ${beat.worldTrack ? `<span>世界线：${escapeHtml(beat.worldTrack)}</span>` : ''}
+          ${beat.draftStatus ? `<span>正文状态：${escapeHtml(beat.draftStatus)}</span>` : ''}
+          ${beat.localFileRef ? `<span>本地稿：${escapeHtml(beat.localFileRef)}</span>` : ''}
+        </div>
 
-      ${
-        beat.goalConflictOutcome || beat.hookAndExpectation || beat.infoGapShift
-          ? `
-            <div class="beat-body">
-              ${
-                beat.goalConflictOutcome
-                  ? `<div class="beat-field"><span class="beat-field-label">目标 → 冲突 → 结果</span><span class="beat-field-text">${escapeHtml(beat.goalConflictOutcome)}</span></div>`
-                  : ''
-              }
-              ${
-                beat.hookAndExpectation
-                  ? `<div class="beat-field"><span class="beat-field-label">期待感与章末钩子</span><span class="beat-field-text">${escapeHtml(beat.hookAndExpectation)}</span></div>`
-                  : ''
-              }
-              ${
-                beat.infoGapShift
-                  ? `<div class="beat-field"><span class="beat-field-label">信息差变化</span><span class="beat-field-text">${escapeHtml(beat.infoGapShift)}</span></div>`
-                  : ''
-              }
-            </div>
-          `
-          : ''
-      }
+        ${
+          beat.goalConflictOutcome || beat.hookAndExpectation || beat.infoGapShift
+            ? `
+              <div class="beat-body">
+                ${
+                  beat.goalConflictOutcome
+                    ? `<div class="beat-field"><span class="beat-field-label">目标 → 冲突 → 结果</span><span class="beat-field-text">${escapeHtml(beat.goalConflictOutcome)}</span></div>`
+                    : ''
+                }
+                ${
+                  beat.hookAndExpectation
+                    ? `<div class="beat-field"><span class="beat-field-label">期待感与章末钩子</span><span class="beat-field-text">${escapeHtml(beat.hookAndExpectation)}</span></div>`
+                    : ''
+                }
+                ${
+                  beat.infoGapShift
+                    ? `<div class="beat-field"><span class="beat-field-label">信息差变化</span><span class="beat-field-text">${escapeHtml(beat.infoGapShift)}</span></div>`
+                    : ''
+                }
+              </div>
+            `
+            : ''
+        }
 
-      ${
-        planted.length > 0 || payoff.length > 0 || locsHtml || charsHtml
-          ? `
-            <div class="inline-links">
-              ${planted.map((c) => `<button type="button" class="inline-link" data-open-type="clue" data-open-id="${escapeHtml(c.id)}">埋 · ${escapeHtml(c.title)}</button>`).join('')}
-              ${payoff.map((c) => `<button type="button" class="inline-link" data-open-type="clue" data-open-id="${escapeHtml(c.id)}">收 · ${escapeHtml(c.title)}</button>`).join('')}
-              ${locsHtml}
-              ${charsHtml}
-            </div>
-          `
-          : ''
-      }
-    </article>
+        ${
+          planted.length > 0 || payoff.length > 0 || locsHtml || charsHtml
+            ? `
+              <div class="inline-links">
+                ${planted
+                  .map(
+                    (c) =>
+                      `<button type="button" class="inline-link clue-tag is-plant${traceClueId === c.id ? ' is-tracing' : ''}" data-clue-trace="${escapeHtml(c.id)}" title="点击跨章追踪「${escapeHtml(c.title)}」埋设与回收节点">埋 · ${escapeHtml(c.title)}</button>`
+                  )
+                  .join('')}
+                ${payoff
+                  .map(
+                    (c) =>
+                      `<button type="button" class="inline-link clue-tag is-payoff${traceClueId === c.id ? ' is-tracing' : ''}" data-clue-trace="${escapeHtml(c.id)}" title="点击跨章追踪「${escapeHtml(c.title)}」埋设与回收节点">收 · ${escapeHtml(c.title)}</button>`
+                  )
+                  .join('')}
+                ${locsHtml}
+                ${charsHtml}
+              </div>
+            `
+            : ''
+        }
+      </article>
+    </div>
   `;
 }
 
@@ -114,6 +151,9 @@ export function renderBeatBoardView(container, state, actions) {
   const allBeats = [...(state.cards.beat || [])];
   const clues = state.cards.clue || [];
   const trackMode = state.beatTrackMode || 'narrative';
+  const rawTraceId = state.beatTraceClueId || null;
+  const tracedClue = rawTraceId ? clues.find((c) => c.id === rawTraceId) || null : null;
+  const traceClueId = tracedClue ? tracedClue.id : null;
 
   const headerHtml = `
     <header class="page-header">
@@ -167,8 +207,8 @@ export function renderBeatBoardView(container, state, actions) {
             <h2 class="lane-title">${escapeHtml(vol)}</h2>
             <span class="page-count">${items.length} 张</span>
           </div>
-          <div class="beat-list">
-            ${items.map((b, idx) => renderBeatRow(b, idx, items.length, cardIndex, clues, true)).join('')}
+          <div class="beat-list is-spine-timeline">
+            ${items.map((b, idx) => renderBeatRow(b, idx, items.length, cardIndex, clues, true, traceClueId)).join('')}
           </div>
         </section>
       `
@@ -192,8 +232,8 @@ export function renderBeatBoardView(container, state, actions) {
               <h2 class="lane-title">世界线 · ${escapeHtml(track)}</h2>
               <span class="page-count">${ordered.length} 个时间锚点</span>
             </div>
-            <div class="beat-list">
-              ${ordered.map((b, idx) => renderBeatRow(b, idx, ordered.length, cardIndex, clues, false)).join('')}
+            <div class="beat-list is-spine-timeline">
+              ${ordered.map((b, idx) => renderBeatRow(b, idx, ordered.length, cardIndex, clues, false, traceClueId)).join('')}
             </div>
           </section>
         `;
@@ -201,7 +241,28 @@ export function renderBeatBoardView(container, state, actions) {
       .join('');
   }
 
-  container.innerHTML = `${headerHtml}<div class="lane-stack">${lanesHtml}</div>`;
+  const legendHtml = `
+    <div class="beat-spine-legend">
+      <span class="spine-legend-item"><i class="beat-spine-node is-done" aria-hidden="true"></i>已成稿</span>
+      <span class="spine-legend-item"><i class="beat-spine-node is-draft" aria-hidden="true"></i>草稿 / 细纲</span>
+      <span class="spine-legend-item"><i class="beat-spine-node is-outline" aria-hidden="true"></i>仅大纲</span>
+      <span class="spine-legend-tip">· 点击「埋 / 收」胶囊可跨章高亮伏笔因果</span>
+    </div>
+  `;
+
+  const traceBannerHtml = tracedClue
+    ? `
+      <div class="beat-trace-banner" role="status">
+        <span>正在追踪伏笔：<strong>${escapeHtml(tracedClue.title || '(未命名伏笔)')}</strong>（朱砂为埋设，松绿为收束）</span>
+        <div class="beat-trace-actions">
+          <button type="button" class="btn btn-sm" data-open-type="clue" data-open-id="${escapeHtml(tracedClue.id)}">打开伏笔卡</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-clue-trace="">取消追踪</button>
+        </div>
+      </div>
+    `
+    : '';
+
+  container.innerHTML = `${headerHtml}${legendHtml}${traceBannerHtml}<div class="lane-stack">${lanesHtml}</div>`;
   bindCommonEvents(container, actions);
 
   if (trackMode === 'narrative') {
@@ -251,6 +312,11 @@ function bindCommonEvents(container, actions) {
   });
   container.querySelectorAll('[data-open-id]').forEach((btn) => {
     btn.addEventListener('click', () => actions.openCard(btn.dataset.openType, btn.dataset.openId));
+  });
+  container.querySelectorAll('[data-clue-trace]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      actions.setBeatTraceClue?.(btn.dataset.clueTrace || null);
+    });
   });
   container.querySelectorAll('[data-action="create-beat"], [data-action="create-card"]').forEach((btn) => {
     btn.addEventListener('click', () => actions.createCard('beat'));

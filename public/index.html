@@ -219,7 +219,13 @@
             aria-pressed="false"
             title="零污染切换：开启后仅在内存中加载示例数据，绝不写入真实项目"
           >
-            <span id="demo-action-label">演示沙盒</span>
+            <span class="foot-action-left">
+              <svg class="foot-action-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.2" />
+                <path d="M6.5 5.4l4.1 2.6-4.1 2.6V5.4z" />
+              </svg>
+              <span id="demo-action-label">演示沙盒</span>
+            </span>
           </button>
           <button
             type="button"
@@ -228,16 +234,37 @@
             title="词典与规则 · 外观与字体 · 账户与集成 · 自动同步 · 版本与更新"
           >
             <span class="settings-btn-label">
+              <svg class="foot-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
               <span>设置</span>
               <span class="update-dot hidden" id="settings-update-dot" aria-label="发现新版本" title="发现新版本"></span>
             </span>
             <span class="foot-meta" id="settings-summary-label">生宣朱砂</span>
           </button>
           <button type="button" class="foot-action foot-action-split" id="btn-sync">
-            <span>同步</span>
+            <span class="foot-action-left">
+              <svg class="foot-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                <path d="M3 3v5h5" />
+                <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                <path d="M16 16h5v5" />
+              </svg>
+              <span>同步</span>
+            </span>
             <span class="diff-count hidden tabular-nums" id="diff-badge">0</span>
           </button>
-          <button type="button" class="foot-action hidden" id="btn-logout">退出</button>
+          <button type="button" class="foot-action hidden" id="btn-logout">
+            <span class="foot-action-left">
+              <svg class="foot-action-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                <polyline points="16 17 21 12 16 7" />
+                <line x1="21" y1="12" x2="9" y2="12" />
+              </svg>
+              <span>退出</span>
+            </span>
+          </button>
           <div class="mode-caption" id="mode-label">初始化中…</div>
         </div>
       </aside>

@@ -11,6 +11,7 @@ import {
   ICONS,
   buildCardIndex,
   escapeHtml,
+  formatRelativeTime,
   renderClueStatusIndicator,
   renderMaturityIndicator
 } from '../utils/dom.js';
@@ -75,6 +76,77 @@ function getDeckSecondaryStat(typeKey, list, allCards) {
   }
   const locked = list.filter((c) => isCardLocked(c, typeKey)).length;
   return `已锁定 ${locked}`;
+}
+
+function getRecentSlipSub(typeKey, card) {
+  if (!card) return '';
+  if (typeKey === 'char') return card.alias || card.role || card.publicIdentity || '角色设定';
+  if (typeKey === 'beat') return card.goalConflictOutcome || card.inWorldTime || '章节节拍';
+  if (typeKey === 'clue') return card.surfaceVsTruth || card.clueType || '伏笔悬念';
+  if (typeKey === 'fac') return card.publicImage || card.facType || '组织势力';
+  if (typeKey === 'camp') return card.stanceGoal || '阵营立场';
+  if (typeKey === 'loc') return card.narrativeRole || card.realm || '地域舞台';
+  if (typeKey === 'rule') return card.phenomenon || card.category || '器物与规则';
+  return '';
+}
+
+function collectRecentDeskCards(state, cardIndex, limit = 4) {
+  const picked = [];
+  const seenIds = new Set();
+
+  for (const entry of state.recentCards || []) {
+    if (picked.length >= limit) break;
+    if (!entry?.id || seenIds.has(entry.id)) continue;
+    const card = cardIndex.get(entry.id);
+    if (!card) continue;
+    seenIds.add(card.id);
+    picked.push({
+      typeKey: card._typeKey || entry.typeKey,
+      card,
+      touchedAt: entry.touchedAt || card.updatedAt || ''
+    });
+  }
+
+  if (picked.length < limit) {
+    const dated = [];
+    for (const typeKey of DECK_ORDER) {
+      for (const card of state.cards?.[typeKey] || []) {
+        if (!card?.id || seenIds.has(card.id) || !card.updatedAt) continue;
+        const ts = Date.parse(card.updatedAt);
+        if (Number.isFinite(ts)) dated.push({ typeKey, card, touchedAt: card.updatedAt, ts });
+      }
+    }
+    dated.sort((a, b) => b.ts - a.ts);
+    for (const item of dated) {
+      if (picked.length >= limit) break;
+      seenIds.add(item.card.id);
+      picked.push({ typeKey: item.typeKey, card: item.card, touchedAt: item.touchedAt });
+    }
+  }
+
+  if (picked.length < limit) {
+    const roundOrder = ['char', 'beat', 'clue', 'fac', 'camp', 'loc', 'rule'];
+    let idx = 0;
+    let progressed = true;
+    while (picked.length < limit && progressed) {
+      progressed = false;
+      for (const typeKey of roundOrder) {
+        const list = state.cards?.[typeKey] || [];
+        if (idx < list.length) {
+          progressed = true;
+          const card = list[idx];
+          if (card?.id && !seenIds.has(card.id)) {
+            seenIds.add(card.id);
+            picked.push({ typeKey, card, touchedAt: card.updatedAt || '' });
+            if (picked.length >= limit) break;
+          }
+        }
+      }
+      idx += 1;
+    }
+  }
+
+  return picked;
 }
 
 function renderEmptyOverview(container, state, actions, projectTitle) {
@@ -445,6 +517,49 @@ export function renderOverviewView(container, state, actions) {
 
   // 4. 结构视图快捷入口计数
   const activeClueCount = clues.filter((c) => c.status !== '已确认闭合' && c.status !== '已废弃归档').length;
+  const recentSlips = collectRecentDeskCards(state, cardIndex, 4);
+  const recentSlipsHtml =
+    recentSlips.length > 0
+      ? `
+      <section class="overview-recent-section" aria-label="今日案头 · 最近编辑便签">
+        <div class="overview-block-head">
+          <h2 class="section-heading">今日案头 · 最近编辑便签</h2>
+          <span class="overview-head-note">点开直接续写，跳过层级翻找</span>
+        </div>
+        <div class="recent-slips-grid">
+          ${recentSlips
+            .map((item) => {
+              const typeDef = getCardType(item.typeKey);
+              const timeText = formatRelativeTime(item.touchedAt) || '案头常翻';
+              const subText = getRecentSlipSub(item.typeKey, item.card);
+              return `
+                <button
+                  type="button"
+                  class="recent-slip-card"
+                  data-deck="${escapeHtml(item.typeKey)}"
+                  data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}"
+                >
+                  <span class="recent-slip-top">
+                    <span class="recent-slip-code tabular-nums">${escapeHtml(
+                      item.card.code || typeDef?.name || item.typeKey
+                    )}</span>
+                    <span class="recent-slip-time">${escapeHtml(timeText)}</span>
+                  </span>
+                  <span class="recent-slip-title-row">
+                    <span class="recent-slip-dot" aria-hidden="true"></span>
+                    <strong class="recent-slip-title" title="${escapeHtml(item.card.title || '(未命名)')}">${escapeHtml(
+                      item.card.title || '(未命名)'
+                    )}</strong>
+                  </span>
+                  <span class="recent-slip-sub">${escapeHtml(subText)}</span>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      </section>
+    `
+      : '';
 
   container.innerHTML = `
     <header class="page-header">
@@ -480,6 +595,8 @@ export function renderOverviewView(container, state, actions) {
         </button>
       </div>
     </header>
+
+    ${recentSlipsHtml}
 
     <section class="overview-progress-card" aria-label="定稿成熟度分布">
       <div class="overview-progress-head">

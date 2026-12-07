@@ -8,8 +8,24 @@ export const ICONS = {
   more: `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></svg>`,
   up: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5l3-3 3 3"/></svg>`,
   down: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5l3 3 3-3"/></svg>`,
-  external: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3H3v6h6V7"/><path d="M6.5 5.5L9.5 2.5"/><path d="M7 2.5h2.5V5"/></svg>`
+  external: `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3H3v6h6V7"/><path d="M6.5 5.5L9.5 2.5"/><path d="M7 2.5h2.5V5"/></svg>`,
+  filter: `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.25 3.5h11.5L9.5 8.5v4l-3-1.5v-2.5l-4.25-5z"/></svg>`
 };
+
+export function formatRelativeTime(isoString) {
+  if (!isoString) return '';
+  const ts = Date.parse(isoString);
+  if (!Number.isFinite(ts)) return '';
+  const diffMs = Date.now() - ts;
+  if (diffMs < 60_000) return '刚刚';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `${mins} 分钟前`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours} 小时前`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days} 天前`;
+  return new Date(ts).toISOString().slice(0, 10);
+}
 
 export function escapeHtml(str) {
   return String(str ?? '')
@@ -118,6 +134,7 @@ export function renderEmptyState({ isRealMode, typeName = '设定', typeKey = 'c
     const bodyText = customNote || EMPTY_DESCRIPTIONS[typeKey] || '新库不含任何预设内容，一切设定由你亲手写就。';
     return `
       <section class="empty-state">
+        <div class="empty-seal" aria-hidden="true">空牌组 · 提笔落墨</div>
         <h2>还没有${escapeHtml(typeName)}卡</h2>
         <p>${escapeHtml(bodyText)}</p>
         <div class="empty-actions">
@@ -129,6 +146,7 @@ export function renderEmptyState({ isRealMode, typeName = '设定', typeKey = 'c
   }
   return `
     <section class="empty-state">
+      <div class="empty-seal is-filter" aria-hidden="true">查无此卡</div>
       <h2>没有匹配的${escapeHtml(typeName)}卡</h2>
       <p>当前检索或筛选条件下暂无结果，可以清空筛选，或直接新建一张卡片。</p>
       <div class="empty-actions">

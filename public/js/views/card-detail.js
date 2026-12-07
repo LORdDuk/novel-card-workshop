@@ -100,18 +100,31 @@ function renderProseBlock(label, text, { lead = false, emptyHint = '暂未填写
   `;
 }
 
-function renderReadOnlyMain(typeKey, card, cardIndex) {
+function renderReadOnlyMain(typeKey, card, cardIndex, showPrivate = true) {
   if (typeKey === 'char') {
     const surfaceCamp = card.surfaceCampId ? cardIndex.get(card.surfaceCampId) : null;
     const actualCamp = card.actualCampId ? cardIndex.get(card.actualCampId) : null;
     const dbl = isDoubleAgent(card);
+    const sealed = !showPrivate;
 
     return `
       ${renderProseBlock('公开身份与摘要', card.publicIdentity, { lead: true })}
 
       <div class="detail-two-col">
         ${renderProseBlock('核心欲望与恐惧', card.desireAndFear)}
-        ${renderProseBlock('隐藏真相与信息盲区', card.hiddenTruth)}
+        ${
+          sealed
+            ? `
+              <section class="detail-section">
+                <h2 class="detail-section-label">隐藏真相与信息盲区</h2>
+                <div class="contrast-sealed-mask">
+                  ${ICONS.lock}
+                  <span>已随秘档封缄，截屏前隐藏真实底牌与剧透（点击「秘档：已封缄」展开）。</span>
+                </div>
+              </section>
+            `
+            : renderProseBlock('隐藏真相与信息盲区', card.hiddenTruth)
+        }
       </div>
 
       <section class="detail-section">
@@ -124,16 +137,24 @@ function renderReadOnlyMain(typeKey, card, cardIndex) {
             )}</p>
           </div>
           <div class="contrast-half">
-            <div class="contrast-caption${dbl ? ' is-accent' : ''}">实际阵营 · ${escapeHtml(
-              actualCamp?.title || surfaceCamp?.title || '未设置'
-            )}</div>
-            <p class="detail-prose${card.hiddenTruth ? '' : ' is-muted'}">${escapeHtml(
-              card.hiddenTruth || '暂无隐秘立场说明'
-            )}</p>
+            <div class="contrast-caption${dbl && !sealed ? ' is-accent' : ''}">${
+              sealed
+                ? '实际阵营 · 已封缄'
+                : `实际阵营 · ${escapeHtml(actualCamp?.title || surfaceCamp?.title || '未设置')}`
+            }</div>
             ${
-              card.shiftTrigger
-                ? `<div class="contrast-subnote">立场偏移触发条件：${escapeHtml(card.shiftTrigger)}</div>`
-                : ''
+              sealed
+                ? `<div class="contrast-sealed-mask">${ICONS.lock}<span>暗线阵营与立场偏移触发条件已封缄隐藏。</span></div>`
+                : `
+                  <p class="detail-prose${card.hiddenTruth ? '' : ' is-muted'}">${escapeHtml(
+                    card.hiddenTruth || '暂无隐秘立场说明'
+                  )}</p>
+                  ${
+                    card.shiftTrigger
+                      ? `<div class="contrast-subnote">立场偏移触发条件：${escapeHtml(card.shiftTrigger)}</div>`
+                      : ''
+                  }
+                `
             }
           </div>
         </div>
@@ -326,13 +347,18 @@ function renderReadOnlySide(typeKey, card, state, cardIndex) {
   const privateSectionHtml =
     typeKey === 'char'
       ? `
-        <section class="private-box">
-          <h2 class="private-box-title">${ICONS.lock}<span>私有笔记</span></h2>
-          <p class="private-box-text">${
+        <section class="private-box${state.showPrivate ? '' : ' is-sealed'}">
+          <div class="private-box-head">
+            <h2 class="private-box-title">${ICONS.lock}<span class="private-seal-badge">秘档 · 仅作者可见</span></h2>
+            <button type="button" class="text-link-btn is-sm private-box-toggle" data-action="toggle-private">${
+              state.showPrivate ? '一键封缄' : '展开秘档'
+            }</button>
+          </div>
+          ${
             state.showPrivate
-              ? escapeHtml(card.privateScale || '暂无私有笔记与现象刻度。')
-              : '已在画廊工具栏隐藏私有笔记（导出与分享时屏蔽）。'
-          }</p>
+              ? `<p class="private-box-text">${escapeHtml(card.privateScale || '暂无私有笔记与现象刻度。')}</p>`
+              : '<div class="private-sealed-note">私有剧透笔记与现象刻度已封缄隐藏，适合导出或向他人截屏展示。</div>'
+          }
           <div class="private-box-foot">仅自己可见，导出时隐藏</div>
         </section>
       `
@@ -736,6 +762,13 @@ export function renderCardDetailView(container, state, actions) {
   if (draft.clueType) subtitleParts.push(draft.clueType);
   if (draft.volume) subtitleParts.push(draft.volume);
 
+  const secretToggleBtn =
+    !editing && sel.typeKey === 'char'
+      ? `<button type="button" class="btn btn-sm detail-secret-btn${state.showPrivate ? '' : ' is-sealed'}" id="btn-detail-toggle-private" aria-pressed="${
+          state.showPrivate ? 'false' : 'true'
+        }">${ICONS.lock}<span>${state.showPrivate ? '秘档：显示中' : '秘档：已封缄'}</span></button>`
+      : '';
+
   const safeNotionUrl = sanitizeExternalUrl(draft.url);
   const topActionsHtml = editing
     ? `
@@ -745,6 +778,7 @@ export function renderCardDetailView(container, state, actions) {
     `
     : `
       <span class="save-hint">${state.demoMode ? '示例模式 · 仅内存' : state.cloudWorkspace ? '已开启云端自动同步' : '已自动暂存本地'}</span>
+      ${secretToggleBtn}
       <button type="button" class="btn btn-sm" id="btn-detail-edit">编辑</button>
       <button type="button" class="btn btn-icon btn-sm" id="btn-detail-more" aria-label="更多操作" aria-expanded="false">
         ${ICONS.more}
@@ -773,12 +807,12 @@ export function renderCardDetailView(container, state, actions) {
   const bodyContentHtml = editing
     ? renderEditLayout(typeDef, draft, state.cards, state.dictionary, state)
     : `
-      <header class="detail-header${hasCover && isPortraitCover ? ' detail-header-with-media' : ''}">
+      <header class="detail-header${hasCover && isPortraitCover ? ' detail-header-with-media' : ''}" data-deck="${escapeHtml(sel.typeKey)}">
         <div class="detail-header-text">
           <div class="detail-meta-kicker">
-            <span>${escapeHtml(typeDef.name)}</span>
+            <span class="detail-deck-chip">${escapeHtml(typeDef.name)}</span>
             ${state.demoMode ? '<span class="pill-tag">示例数据</span>' : ''}
-            ${draft.code ? `<span class="tabular-nums">${escapeHtml(draft.code)}</span>` : ''}
+            ${draft.code ? `<span class="detail-code-pill tabular-nums">${escapeHtml(draft.code)}</span>` : ''}
           </div>
           <h1 class="detail-title">${escapeHtml(draft.title || '(未命名)')}</h1>
           ${
@@ -832,7 +866,7 @@ export function renderCardDetailView(container, state, actions) {
 
       <div class="detail-columns">
         <div class="detail-main-col">
-          ${renderReadOnlyMain(sel.typeKey, draft, cardIndex)}
+          ${renderReadOnlyMain(sel.typeKey, draft, cardIndex, state.showPrivate)}
           ${renderReadOnlyGallerySection(draft)}
         </div>
         <aside class="detail-side-col">
@@ -842,7 +876,7 @@ export function renderCardDetailView(container, state, actions) {
     `;
 
   container.innerHTML = `
-    <div class="detail-wrap">
+    <div class="detail-wrap${editing ? '' : ' is-reading'}">
       <div class="detail-topbar">
         <button type="button" class="detail-back-btn" id="btn-detail-back">
           ${ICONS.back}
@@ -872,6 +906,13 @@ export function renderCardDetailView(container, state, actions) {
   });
 
   if (!editing) {
+    document.getElementById('btn-detail-toggle-private')?.addEventListener('click', () => {
+      actions.togglePrivate();
+    });
+    container.querySelectorAll('[data-action="toggle-private"]').forEach((btn) => {
+      btn.addEventListener('click', () => actions.togglePrivate());
+    });
+
     document.getElementById('btn-detail-edit')?.addEventListener('click', () => {
       actions.setDetailEditing(true);
     });

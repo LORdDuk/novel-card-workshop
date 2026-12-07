@@ -183,6 +183,10 @@ const appState = {
   activeDeck: 'char',
   selectedCard: null,
   beatTrackMode: 'narrative',
+  beatTraceClueId: null,
+  galleryDensity: 'comfortable',
+  mobileFilterDrawerOpen: false,
+  recentCards: [],
   showPrivate: true,
   appearance: { ...DEFAULT_APPEARANCE },
   projects: [],
@@ -207,6 +211,70 @@ const appState = {
 };
 
 const SIDEBAR_SECTIONS_STORAGE_KEY = 'ha_workshop_sidebar_sections_v1';
+const GALLERY_DENSITY_STORAGE_KEY = 'ha_workshop_gallery_density_v1';
+const RECENT_CARDS_STORAGE_KEY = 'ha_workshop_recent_cards_v1';
+const MAX_RECENT_CARDS = 8;
+
+function loadGalleryDensityPref() {
+  try {
+    return localStorage.getItem(GALLERY_DENSITY_STORAGE_KEY) === 'compact' ? 'compact' : 'comfortable';
+  } catch {
+    return 'comfortable';
+  }
+}
+
+function saveGalleryDensityPref(density) {
+  try {
+    localStorage.setItem(GALLERY_DENSITY_STORAGE_KEY, density === 'compact' ? 'compact' : 'comfortable');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadRecentCards(projectId) {
+  if (!projectId) return [];
+  try {
+    const raw = localStorage.getItem(RECENT_CARDS_STORAGE_KEY);
+    if (!raw) return [];
+    const map = JSON.parse(raw);
+    const list = Array.isArray(map?.[projectId]) ? map[projectId] : [];
+    return list
+      .filter((item) => item && typeof item.typeKey === 'string' && typeof item.id === 'string')
+      .slice(0, MAX_RECENT_CARDS);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentCards(projectId, list) {
+  if (!projectId) return;
+  try {
+    const raw = localStorage.getItem(RECENT_CARDS_STORAGE_KEY);
+    const map = raw ? JSON.parse(raw) || {} : {};
+    map[projectId] = Array.isArray(list) ? list.slice(0, MAX_RECENT_CARDS) : [];
+    localStorage.setItem(RECENT_CARDS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function recordRecentCard(typeKey, cardId) {
+  if (!typeKey || !cardId) return;
+  const nextEntry = {
+    typeKey,
+    id: cardId,
+    touchedAt: new Date().toISOString()
+  };
+  const filtered = (appState.recentCards || []).filter(
+    (item) => !(item.typeKey === typeKey && item.id === cardId)
+  );
+  appState.recentCards = [nextEntry, ...filtered].slice(0, MAX_RECENT_CARDS);
+  if (!appState.demoMode && appState.activeProjectId) {
+    saveRecentCards(appState.activeProjectId, appState.recentCards);
+  }
+}
+
+appState.galleryDensity = loadGalleryDensityPref();
 
 function loadSidebarSectionsPrefs() {
   try {
@@ -554,6 +622,9 @@ async function pullCloudWorkspaceFromServer({ silent = false } = {}) {
   appState.dictionary = loaded.dictionary;
   appState.selectedCard = null;
   appState.graphRuntime = null;
+  appState.beatTraceClueId = null;
+  appState.mobileFilterDrawerOpen = false;
+  appState.recentCards = loadRecentCards(appState.activeProjectId);
 
   syncBrowserUrl();
   applyActiveAppearance();
@@ -670,6 +741,8 @@ function switchProject(projectId, targetView = 'overview') {
   setActiveProjectId(target.id);
   appState.selectedCard = null;
   appState.graphRuntime = null;
+  appState.beatTraceClueId = null;
+  appState.mobileFilterDrawerOpen = false;
   appState.filters = { query: '', maturity: '', realm: '', campId: '' };
   appState.activeView = targetView || 'overview';
 
@@ -677,6 +750,7 @@ function switchProject(projectId, targetView = 'overview') {
   const loaded = loadProjectData(target, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.recentCards = loadRecentCards(target.id);
 
   syncBrowserUrl();
   applyActiveAppearance();
@@ -1044,6 +1118,7 @@ function renderWorkspace() {
       appState.selectedCard = null;
       appState.activeView = 'gallery';
       appState.activeDeck = deckKey;
+      appState.mobileFilterDrawerOpen = false;
       renderWorkspace();
       document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
       window.scrollTo({ top: 0 });
@@ -1127,6 +1202,23 @@ function renderWorkspace() {
       appState.beatTrackMode = mode;
       renderWorkspace();
     },
+    setBeatTraceClue: (clueId) => {
+      const next = clueId ? String(clueId) : null;
+      appState.beatTraceClueId = appState.beatTraceClueId === next ? null : next;
+      renderWorkspace();
+    },
+    setGalleryDensity: (density) => {
+      const next = density === 'compact' ? 'compact' : 'comfortable';
+      if (appState.galleryDensity === next) return;
+      appState.galleryDensity = next;
+      saveGalleryDensityPref(next);
+      renderWorkspace();
+    },
+    toggleMobileFilterDrawer: (force = null) => {
+      appState.mobileFilterDrawerOpen =
+        force === null ? !appState.mobileFilterDrawerOpen : Boolean(force);
+      renderWorkspace();
+    },
     setFilter: (key, val, rerender = true) => {
       appState.filters[key] = val;
       if (rerender) renderWorkspace();
@@ -1148,6 +1240,7 @@ function renderWorkspace() {
         showToast('未找到对应卡片，可能已被移除', true);
         return;
       }
+      recordRecentCard(typeKey, found.id);
       appState.selectedCard = {
         typeKey,
         id: found.id,
@@ -1196,6 +1289,7 @@ function renderWorkspace() {
     },
     saveCard: (typeKey, updatedCard, removedMediaIds = []) => {
       const list = appState.cards[typeKey] || [];
+      updatedCard.updatedAt = new Date().toISOString();
       const idx = list.findIndex((c) => c.id === updatedCard.id);
       if (idx === -1) {
         list.push(updatedCard);
@@ -1206,6 +1300,7 @@ function renderWorkspace() {
       }
       appState.cards[typeKey] = list;
       appState.graphRuntime?.positions?.clear?.();
+      recordRecentCard(typeKey, updatedCard.id);
       persistRealDraftIfNeeded();
       if (appState.mediaEnabled && !appState.demoMode && Array.isArray(removedMediaIds) && removedMediaIds.length > 0) {
         apiFetch('./api/media/cleanup', {
@@ -1303,6 +1398,8 @@ function toggleDemoMode(forceState = null) {
   appState.demoMode = next;
   appState.selectedCard = null;
   appState.graphRuntime = null;
+  appState.beatTraceClueId = null;
+  appState.mobileFilterDrawerOpen = false;
   appState.filters = { query: '', maturity: '', realm: '', campId: '' };
 
   if (next) {
@@ -1310,6 +1407,7 @@ function toggleDemoMode(forceState = null) {
     appState.demoBaseSnapshot = demo;
     appState.cards = cloneCardsMap(demo.cards);
     appState.dictionary = cloneValue(demo.dictionary);
+    appState.recentCards = [];
     if (appState.activeView === 'projects') appState.activeView = 'overview';
     syncBrowserUrl();
     applyActiveAppearance();
@@ -1320,6 +1418,7 @@ function toggleDemoMode(forceState = null) {
     const loaded = loadProjectData(proj, fallback);
     appState.cards = loaded.cards;
     appState.dictionary = loaded.dictionary;
+    appState.recentCards = loadRecentCards(proj?.id || appState.activeProjectId);
     syncBrowserUrl();
     applyActiveAppearance();
     showToast(`已切回项目：${getActiveProjectTitle()}`);
@@ -1635,8 +1734,10 @@ function openQuickCaptureDialog() {
       if (!Array.isArray(appState.cards[typeKey])) {
         appState.cards[typeKey] = [];
       }
+      newCard.updatedAt = newCard.updatedAt || new Date().toISOString();
       appState.cards[typeKey].push(newCard);
       appState.graphRuntime?.positions?.clear?.();
+      recordRecentCard(typeKey, newCard.id);
       persistRealDraftIfNeeded();
 
       const typeName = getCardType(typeKey)?.name || '卡片';
@@ -1699,6 +1800,7 @@ function openSearchModalDialog() {
       const list = appState.cards[typeKey] || [];
       const found = list.find((c) => c.id === id);
       if (!found) return;
+      recordRecentCard(typeKey, found.id);
       appState.activeDeck = typeKey;
       appState.selectedCard = {
         typeKey,
@@ -1726,6 +1828,9 @@ function reloadFromOtherTabStorage() {
   appState.dictionary = loaded.dictionary;
   appState.selectedCard = null;
   appState.graphRuntime = null;
+  appState.beatTraceClueId = null;
+  appState.mobileFilterDrawerOpen = false;
+  appState.recentCards = loadRecentCards(appState.activeProjectId);
   syncBrowserUrl();
   applyActiveAppearance();
   renderWorkspace();
@@ -2133,6 +2238,7 @@ async function initWorkspace({ offline = false } = {}) {
   const loaded = loadProjectData(activeProj, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.recentCards = loadRecentCards(appState.activeProjectId);
 
   if (params.get('view') === 'projects') {
     appState.activeView = 'projects';
