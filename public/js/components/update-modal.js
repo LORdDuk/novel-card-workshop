@@ -441,7 +441,7 @@ export function mountUpdatePanel({
 
     const prevScroll = bodyEl.scrollTop;
     const info = state.status || {
-      currentVersion: '2.4.1',
+      currentVersion: '2.4.2',
       repo: 'LORdDuk/novel-card-workshop',
       environment: 'serverless',
       canPersist: false,

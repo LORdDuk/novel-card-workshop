@@ -95,16 +95,25 @@ function apiUrl(relPath) {
 }
 
 async function apiFetch(relPath, options = {}) {
-  const res = await fetch(apiUrl(relPath), {
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {})
-    },
-    ...options
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, data };
+  try {
+    const res = await fetch(apiUrl(relPath), {
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {})
+      },
+      ...options
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, networkError: false, data };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      networkError: true,
+      data: { error: err?.message || '网络连接失败，当前处于离线状态' }
+    };
+  }
 }
 
 function showToast(message, optionsOrIsError = false) {
@@ -149,6 +158,7 @@ const MAX_UNDO_HISTORY = 15;
 
 const appState = {
   liveNotionMode: false,
+  offlineBoot: false,
   authRequired: false,
   canPersist: false,
   cloudWorkspace: false,
@@ -434,7 +444,13 @@ function resolveAutoSyncDelayMs(forRetry = false) {
 }
 
 function scheduleCloudWorkspaceSave({ immediate = false } = {}) {
-  if (appState.demoMode || !appState.cloudWorkspace) return;
+  if (appState.demoMode) return;
+  if (!appState.cloudWorkspace) {
+    if (appState.offlineBoot && Number(loadCloudSyncMeta().revision || 0) > 0) {
+      markLocalWorkspaceDirty(true);
+    }
+    return;
+  }
   markLocalWorkspaceDirty(true);
   if (appState.cloudSyncStatus === 'conflict') {
     renderSidebar();
@@ -1311,10 +1327,13 @@ function toggleDemoMode(forceState = null) {
   renderWorkspace();
 }
 
-async function loadRealSnapshot(forceRefresh = false) {
+async function loadRealSnapshot(forceRefresh = false, { silentOnNetworkError = false } = {}) {
   const res = await apiFetch(`./api/snapshot${forceRefresh ? '?refresh=1' : ''}`, { method: 'GET' });
   if (!res.ok) {
-    showToast(res.data?.error || '加载快照失败', true);
+    if (!(res.networkError && silentOnNetworkError)) {
+      showToast(res.data?.error || '加载快照失败', true);
+    }
+    appState.baseSnapshot = appState.baseSnapshot || createEmptySnapshot();
     return;
   }
   appState.baseSnapshot = res.data;
@@ -1892,7 +1911,27 @@ function bindGlobalEvents() {
     showToast('当前处于离线状态：界面仍可浏览与速记，改动已暂存本机');
   });
 
-  window.addEventListener('online', () => {
+  window.addEventListener('online', async () => {
+    if (appState.offlineBoot) {
+      const me = await apiFetch('./api/auth/me', { method: 'GET' });
+      if (me.ok && me.data) {
+        if (me.data.authRequired && !me.data.authenticated) {
+          showToast('网络已恢复，当前会话已过期，请刷新页面重新解锁', {
+            actionLabel: '刷新解锁',
+            durationMs: 9000,
+            onAction: () => window.location.reload()
+          });
+          return;
+        }
+        appState.offlineBoot = false;
+        applyServerCapabilities(me.data);
+        appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
+        renderSidebar();
+      } else {
+        return;
+      }
+    }
+
     if (
       !appState.demoMode &&
       appState.cloudWorkspace &&
@@ -1942,6 +1981,35 @@ async function bootstrap() {
   const authForm = document.getElementById('auth-form');
   const authMsg = document.getElementById('auth-message');
   const authErr = document.getElementById('auth-error');
+  const authOfflineActions = document.getElementById('auth-offline-actions');
+  const authRetryBtn = document.getElementById('auth-retry-btn');
+
+  authOfflineActions?.classList.add('hidden');
+  authForm?.classList.remove('hidden');
+
+  if (authRetryBtn && !authRetryBtn.dataset.boundRetry) {
+    authRetryBtn.dataset.boundRetry = '1';
+    authRetryBtn.addEventListener('click', () => {
+      window.location.reload();
+    });
+  }
+
+  if (authCheck.networkError) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1' || hasMeaningfulLocalWorkspace()) {
+      appState.offlineBoot = true;
+      await initWorkspace({ offline: true });
+      showToast('当前处于离线状态，已载入本机缓存（联网后将自动恢复同步）');
+      return;
+    }
+    authScreen?.classList.remove('hidden');
+    authForm?.classList.add('hidden');
+    authOfflineActions?.classList.remove('hidden');
+    if (authMsg) {
+      authMsg.textContent = '当前无法连接服务器，且本机尚无离线缓存。请检查网络后点击重试。';
+    }
+    return;
+  }
 
   applyServerCapabilities(authCheck.data);
   appState.autoSync = loadAutoSyncPrefs(undefined, appState.workspaceStorage);
@@ -1983,54 +2051,66 @@ async function bootstrap() {
   await initWorkspace();
 }
 
-async function initWorkspace() {
-  await loadRealSnapshot(false);
-
+async function initWorkspace({ offline = false } = {}) {
   let startupFlushMode = null;
   let startupConflictToast = false;
 
-  if (appState.cloudWorkspace) {
-    const cloudRes = await apiFetch('./api/workspace', { method: 'GET' });
+  if (offline) {
+    appState.baseSnapshot = appState.baseSnapshot || createEmptySnapshot();
     const localMeta = loadCloudSyncMeta();
-
-    if (cloudRes.ok && cloudRes.data?.exists && cloudRes.data?.workspace) {
-      const ws = cloudRes.data.workspace;
-      const cloudRev = Number(ws.revision) || 0;
-
-      if (!localMeta.dirty) {
-        hydrateFullWorkspace(ws);
-        appState.cloudRevision = cloudRev;
-        appState.cloudUpdatedAt = ws.updatedAt || null;
-        appState.cloudSyncStatus = 'synced';
-        appState.cloudSyncError = '';
-        appState.cloudConflictWorkspace = null;
-        recordSyncedProjectMapFromPayload(ws);
-      } else if (cloudRev === localMeta.revision) {
-        appState.cloudRevision = cloudRev;
-        appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
-        recordSyncedProjectMapFromPayload(ws);
-        startupFlushMode = 'catchup';
-      } else {
-        appState.cloudRevision = localMeta.revision;
-        appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
-        appState.cloudSyncStatus = 'conflict';
-        appState.cloudConflictWorkspace = ws;
-        appState.cloudSyncError = `本机保留了基于修订 #${localMeta.revision} 的离线修改，云端目前已更新至 #${cloudRev}。`;
-        recordSyncedProjectMapFromPayload(ws);
-        startupConflictToast = true;
+    if (Number(localMeta.revision || 0) > 0) {
+      appState.cloudRevision = Number(localMeta.revision) || 0;
+      appState.cloudUpdatedAt = localMeta.updatedAt || null;
+      if (localMeta.dirty) {
+        appState.cloudSyncStatus = 'pending';
       }
-    } else if (cloudRes.ok) {
-      appState.projects = initProjectRegistry(appState.baseSnapshot);
-      if (hasMeaningfulLocalWorkspace()) {
-        appState.cloudRevision = 0;
-        startupFlushMode = 'migrate';
+    }
+  } else {
+    await loadRealSnapshot(false, { silentOnNetworkError: true });
+
+    if (appState.cloudWorkspace) {
+      const cloudRes = await apiFetch('./api/workspace', { method: 'GET' });
+      const localMeta = loadCloudSyncMeta();
+
+      if (cloudRes.ok && cloudRes.data?.exists && cloudRes.data?.workspace) {
+        const ws = cloudRes.data.workspace;
+        const cloudRev = Number(ws.revision) || 0;
+
+        if (!localMeta.dirty) {
+          hydrateFullWorkspace(ws);
+          appState.cloudRevision = cloudRev;
+          appState.cloudUpdatedAt = ws.updatedAt || null;
+          appState.cloudSyncStatus = 'synced';
+          appState.cloudSyncError = '';
+          appState.cloudConflictWorkspace = null;
+          recordSyncedProjectMapFromPayload(ws);
+        } else if (cloudRev === localMeta.revision) {
+          appState.cloudRevision = cloudRev;
+          appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
+          recordSyncedProjectMapFromPayload(ws);
+          startupFlushMode = 'catchup';
+        } else {
+          appState.cloudRevision = localMeta.revision;
+          appState.cloudUpdatedAt = ws.updatedAt || localMeta.updatedAt || null;
+          appState.cloudSyncStatus = 'conflict';
+          appState.cloudConflictWorkspace = ws;
+          appState.cloudSyncError = `本机保留了基于修订 #${localMeta.revision} 的离线修改，云端目前已更新至 #${cloudRev}。`;
+          recordSyncedProjectMapFromPayload(ws);
+          startupConflictToast = true;
+        }
+      } else if (cloudRes.ok) {
+        appState.projects = initProjectRegistry(appState.baseSnapshot);
+        if (hasMeaningfulLocalWorkspace()) {
+          appState.cloudRevision = 0;
+          startupFlushMode = 'migrate';
+        } else {
+          appState.cloudRevision = 0;
+          appState.cloudSyncStatus = 'synced';
+        }
       } else {
-        appState.cloudRevision = 0;
-        appState.cloudSyncStatus = 'synced';
+        appState.cloudSyncStatus = 'error';
+        appState.cloudSyncError = cloudRes.data?.error || '读取云端工作区失败，暂时使用本机缓存';
       }
-    } else {
-      appState.cloudSyncStatus = 'error';
-      appState.cloudSyncError = cloudRes.data?.error || '读取云端工作区失败，暂时使用本机缓存';
     }
   }
 
@@ -2060,10 +2140,12 @@ async function initWorkspace() {
   renderWorkspace();
   handleLaunchShortcuts();
 
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(() => checkForUpdatesInBackground(), { timeout: 2500 });
-  } else {
-    window.setTimeout(() => checkForUpdatesInBackground(), 1200);
+  if (!offline) {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => checkForUpdatesInBackground(), { timeout: 2500 });
+    } else {
+      window.setTimeout(() => checkForUpdatesInBackground(), 1200);
+    }
   }
 
   if (startupConflictToast) {

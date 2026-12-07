@@ -285,4 +285,16 @@ describe('PWA manifest, PNG icons, Service Worker shell & quick-capture flow', (
     ctrl.destroy();
     assert.ok(states.length >= 4);
   });
+
+  it('provides offline startup fallback in app.js and index.html without unhandled fetch crashes', async () => {
+    const appJs = await fs.readFile(path.join(rootDir, 'public/js/app.js'), 'utf8');
+    const html = await fs.readFile(path.join(rootDir, 'public/index.html'), 'utf8');
+
+    assert.match(html, /id="auth-offline-actions"/);
+    assert.match(html, /id="auth-retry-btn"/);
+    assert.match(appJs, /networkError:\s*true/);
+    assert.match(appJs, /if\s*\(authCheck\.networkError\)/);
+    assert.match(appJs, /appState\.offlineBoot\s*=\s*true/);
+    assert.match(appJs, /await initWorkspace\(\{\s*offline:\s*true\s*\}\)/);
+  });
 });

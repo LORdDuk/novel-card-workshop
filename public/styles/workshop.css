@@ -4550,6 +4550,10 @@ summary,
   color: var(--ink-muted);
 }
 
+.auth-offline-actions {
+  margin-top: 10px;
+}
+
 .toast-stack {
   position: fixed;
   right: 20px;

@@ -8,8 +8,13 @@ import { handleApiRequest } from '../lib/router.mjs';
 import { createEmptySnapshot } from '../lib/schema.mjs';
 import {
   CSP_API_POLICY,
+  LOGIN_WINDOW_MS,
+  MAX_IN_MEMORY_RATE_LIMIT_ENTRIES,
   enforceHttpsRedirect,
+  getInMemoryRateLimitSize,
   isHttpsRequest,
+  pruneInMemoryRateLimits,
+  recordLoginFailure,
   resetInMemoryRateLimits,
   validateSameOriginMutation
 } from '../lib/security.mjs';
@@ -407,5 +412,49 @@ describe('transport, headers, CSRF, rate-limit, cookie & frontend hardening', ()
     assert.ok(keys.has('Content-Security-Policy'));
     assert.ok(keys.has('X-Frame-Options'));
     assert.ok(keys.has('Strict-Transport-Security'));
+  });
+
+  it('prunes expired login rate-limit entries and caps in-memory map size cleanly', async () => {
+    resetInMemoryRateLimits();
+    const baseMs = 1_700_000_000_000;
+
+    for (let i = 0; i < 300; i += 1) {
+      await recordLoginFailure(
+        new Request('https://novel.example.com/api/auth/login', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': `198.51.100.${i}` }
+        }),
+        {},
+        baseMs
+      );
+    }
+    assert.equal(getInMemoryRateLimitSize(), 300);
+
+    // 超过窗口期后再记录一次新失败时自动清理全部过期键
+    await recordLoginFailure(
+      new Request('https://novel.example.com/api/auth/login', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '203.0.113.200' }
+      }),
+      {},
+      baseMs + LOGIN_WINDOW_MS + 1000
+    );
+    assert.equal(getInMemoryRateLimitSize(), 1);
+
+    // 即便全部处于有效窗口内，也不得超过自定义或默认条目上限
+    for (let i = 0; i < 25; i += 1) {
+      await recordLoginFailure(
+        new Request('https://novel.example.com/api/auth/login', {
+          method: 'POST',
+          headers: { 'cf-connecting-ip': `192.0.2.${i}` }
+        }),
+        {},
+        baseMs + LOGIN_WINDOW_MS + 2000
+      );
+    }
+    const capped = pruneInMemoryRateLimits(baseMs + LOGIN_WINDOW_MS + 2000, 10);
+    assert.equal(capped, 9);
+    assert.ok(MAX_IN_MEMORY_RATE_LIMIT_ENTRIES >= 1000);
+    resetInMemoryRateLimits();
   });
 });

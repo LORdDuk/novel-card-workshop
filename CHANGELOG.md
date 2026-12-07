@@ -2,6 +2,16 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.4.2 — PWA 离线容错启动、限流缓存防泄漏与 Notion 客户端测试补全（2026-12-07）
+- **PWA 首屏断网容错启动（[app.js](./public/js/app.js)、[index.html](./public/index.html)、[workshop.css](./public/styles/workshop.css)）**：
+  - 为 `apiFetch()` 增加网络异常捕获与 `networkError` 标记，避免断网打开已安装 PWA 时在 `bootstrap()` 抛出未捕获拒绝异常导致页面卡死。
+  - 若设备已有本机工作区缓存或处于 `?demo=1` 沙盒模式，断网启动自动降级进入离线可浏览与「闪念速记」模式，并保留修订基线、标记离线脏状态；恢复联网触发 `online` 后自动探测鉴权并续传待同步修改。若全新无缓存设备断网打开，展示友好离线提示与一键「重试连接」按钮。
+- **内存限流防泄漏与仓库卫生加固（[security.mjs](./lib/security.mjs)、[.gitignore](./.gitignore)）**：
+  - 为 `inMemoryRateLimits` 新增窗口过期惰性清理与 `2000` 条硬上限淘汰（`pruneInMemoryRateLimits`），避免长跑进程在公网扫描流量下内存持续增长。
+  - 将空白模板文件 `data/notion-snapshot.json` 移出 Git 追踪并纳入 `.gitignore`，服务端缺失时自动以空快照兜底。
+- **行为级测试与文档对齐（[notion-api.test.mjs](./test/notion-api.test.mjs)、[README.md](./README.md)、[SECURITY.md](./SECURITY.md)）**：
+  - 为 [notion-api.mjs](./lib/notion-api.mjs) 补齐基于 `mock fetch` 的行为单测（属性双转、跨页拉取、正文块增删替换、`idMap` 拓扑创建回写与逐库鉴权体检），并同步修正 `SECURITY.md` 与 `README.md` 版本及测试数量。
+
 ## v2.4.1 — 关系图谱极简棋盘名录重构与云端默认 30 分钟同步（2026-12-07）
 - **方案一 · 「权力与人物」彻底告别 SVG 飞线与截断拥挤（[graph-model.js](./public/js/core/graph-model.js)、[relation-graph.js](./public/js/views/relation-graph.js)、[workshop.css](./public/styles/workshop.css)）**：
   - 彻底移除权力分区板上的 SVG 覆盖层与跨阵营飞线，悬停或单击任意阵营/势力/角色时通过**双向颜色共鸣**关联凸显隐入与驻外暗桩，不再遮挡任何人物标题。
