@@ -430,7 +430,7 @@ function resolveAutoSyncDelayMs(forRetry = false) {
   if (secs === IMMEDIATE_SYNC_SECONDS) {
     return forRetry ? 15000 : IMMEDIATE_DEBOUNCE_MS;
   }
-  return Math.max(5000, (secs || 30) * 1000);
+  return Math.max(5000, (secs || DEFAULT_AUTO_SYNC_PREFS.intervalSeconds) * 1000);
 }
 
 function scheduleCloudWorkspaceSave({ immediate = false } = {}) {

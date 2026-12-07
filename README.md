@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-86%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="86 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-87%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="87 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/Release-v2.4.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.4.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.4.1"><img src="https://img.shields.io/badge/Release-v2.4.1-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.4.1" /></a>
 </p>
 
 <p>
@@ -91,7 +91,7 @@
 
 | 模块 / 功能 | 说明 |
 | :--- | :--- |
-| **分层关系图谱** | 「权力与人物」采用可折叠**阵营嵌套分区 + 按需跨组暗桩弧线**，其余透镜支持**1/2 跳单卡透视**、**静默绕行平滑弧**、长列紧凑模式以及阵营/界域/卷次/核心角色/孤立过滤，上百角色仍井然有序 |
+| **分层关系图谱** | 「权力与人物」采用**零飞线双栏阵营名录 + 颜色共鸣**（空壳阵营自动收纳于顶部轻条、角色整行显示完整姓名、右栏按真实阵营汇总暗桩去向）；其余透镜支持**1/2 跳单卡透视**、**静默绕行平滑弧**、长列紧凑模式以及多维切片过滤 |
 | **双轨排章板** | 按叙述拍序拖拽或使用键盘重排章节节拍（自动重算 `10, 20, 30…`），对照世界真实时间线核查信息差 |
 | **势力 × 阵营矩阵** | 按阵营纵览旗下组织，对比公开议程与暗地布局，并标出潜伏于他处的双面人物 |
 | **伏笔雷达** | 按 `待拍板 / 暂定方向 / 已埋设待回收 / 已确认闭合` 分列管理，红色预警尚未绑定回收节拍的伏笔 |
@@ -123,7 +123,7 @@
 | **词典与规则** | 维护当前书目名称（自动包裹单一 `《》`）、界域/卷次/世界线词典与避用词提醒清单 |
 | **外观与字体** | 支持「全局通用」与「仅当前书目」独立换肤：**9 款 WCAG AA 对比度达标配色**（生宣朱砂 / 羊皮旧卷 / 豆沙护眼 / 霜雪青灰 / 蔷薇晨雾 / 炭墨夜读 / 暮林深翠 / 极夜深蓝 / 暮色松烟）、**5 种纯 CSS 底纹**、**6 套写作字体**（Google 基础字体与扩展字体均采用非阻塞按需异步加载）与 **3 档字号** |
 | **账户与集成** | 页面内修改访问口令（`PBKDF2-SHA256` 单向哈希 + 一键生成 20 位强口令），或直连 Notion Integration Token 与 7 个数据库（`AES-256-GCM` 加密保存，支持逐库实时测试连接） |
-| **自动同步** | 随时开关自动保存/同步；提供 **修改后立即保存（实时）**、`30s`、`1min`、`5min`、`15min`、`30min`、`1h` 预设与 **5 秒 – 24 小时手动自定义间隔**；本地与 Docker 部署默认自动开启「修改后立即保存」，Cloudflare 云端默认 `30s`（D1 用户可一键切为实时） |
+| **自动同步** | 随时开关自动保存/同步；提供 **修改后立即保存（实时）**、`30s`、`1min`、`5min`、`15min`、`30min`、`1h` 预设与 **5 秒 – 24 小时手动自定义间隔**；本地与 Docker 部署默认自动开启「修改后立即保存」，Cloudflare 云端默认 **`30min`**（减少免费额度请求消耗，D1 用户可按需切为更短或实时） |
 | **版本与更新** | 自动对比 GitHub Releases 并在侧栏「设置」旁提示新版本；显示 PWA 独立应用安装入口与离线外壳缓存清理；支持**本地 / Docker 备份 → 拉取 → 全套测试校验 → 失败自动回滚 → 平滑重启**与定时自动更新开关，以及加密保存 **Cloudflare Deploy Hook** 手动触发云端重建（或配合 `node scripts/cf-deploy.mjs` 实现 Cloudflare Workers Builds 自动拉取部署） |
 
 ---
@@ -140,7 +140,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.4.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.4.1.zip 后进入目录
 node server.mjs
 ```
 

@@ -7,9 +7,29 @@ import { getCardType } from './schema.js';
 
 export const CORE_CHARACTER_ROLES = new Set(['主角', '核心配角', '关键对手', '幕后推手']);
 export const MAX_EGO_SECOND_HOP_NODES = 24;
+export const CAMP_ACCENT_PALETTE = [
+  '#2F6A57',
+  '#5B538F',
+  '#B46B1E',
+  '#B94437',
+  '#7A6B5D',
+  '#2D6A8A',
+  '#8B4B72',
+  '#5A7536'
+];
+
+export function shortenCampLabel(title = '') {
+  const raw = String(title || '').trim();
+  if (!raw) return '未定';
+  const firstSeg = raw.split(/[\/／]/)[0].trim() || raw;
+  if (firstSeg.length > 4 && firstSeg.endsWith('阵营')) {
+    return firstSeg.slice(0, -2);
+  }
+  return firstSeg;
+}
 
 export const LENS_DEFS = [
-  { key: 'power', label: '权力与人物', desc: '用「阵营分区 → 势力 → 角色网格」呈现层级归属，按需亮出暗桩跨阵营虚线弧。' },
+  { key: 'power', label: '权力与人物', desc: '零飞线阵营名录与颜色共鸣：空阵营折叠于顶部，成员整行展示不截断，用阵营色点与分组汇总直指暗桩去向。' },
   { key: 'world', label: '人物与舞台', desc: '对照「地域 → 角色 → 器物与规则」，静止态隐藏绕行折线，聚焦核心覆盖盲区。' },
   { key: 'plot', label: '剧情与伏笔', desc: '按卷次/拍序对照「节拍 → 伏笔 → 涉事角色」，识别未埋设或未回收的悬念。' },
   { key: 'ego', label: '单卡透视', desc: '以任意一张卡片为中心，支持 1 跳 / 2 跳跨七维漫游（双击邻居即可跳转中心）。' }
@@ -407,6 +427,11 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
 
   // 4. 构建阵营分区并归位势力与角色（每个角色只出现一次，杜绝 ID 重复）
   const UNALIGNED_ID = '__unaligned__';
+  const campColorMap = new Map();
+  camps.forEach((c, idx) => {
+    campColorMap.set(c.id, CAMP_ACCENT_PALETTE[idx % CAMP_ACCENT_PALETTE.length]);
+  });
+
   const zoneMap = new Map();
   const zones = [];
 
@@ -416,6 +441,8 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
       isVirtual: false,
       camp,
       title: camp.title || '(未命名阵营)',
+      shortTitle: shortenCampLabel(camp.title || '(未命名阵营)'),
+      accentColor: campColorMap.get(camp.id) || CAMP_ACCENT_PALETTE[0],
       code: camp.code || '',
       collapsed: Boolean(rt.collapsedCamps?.[camp.id]),
       factions: [],
@@ -433,6 +460,8 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
     isVirtual: true,
     camp: null,
     title: '游离势力与未定归属',
+    shortTitle: '未定归属',
+    accentColor: '#7A6B5D',
     code: 'UNALIGNED',
     collapsed: Boolean(rt.collapsedCamps?.[UNALIGNED_ID]),
     factions: [],
@@ -483,6 +512,12 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
     const actualCampCard = isSpy && ch.actualCampId ? cardIndex.get(ch.actualCampId) : null;
     const surfaceCampCard = ch.surfaceCampId ? cardIndex.get(ch.surfaceCampId) : null;
 
+    const actualCampTitle = actualCampCard?.title || '未定阵营';
+    const actualCampColor =
+      isSpy && ch.actualCampId ? campColorMap.get(ch.actualCampId) || '#B94437' : '';
+    const surfaceCampTitle = surfaceCampCard?.title || '';
+    const primaryZone = zoneMap.get(primaryZoneId);
+
     const charItem = {
       id: ch.id,
       card: ch,
@@ -495,12 +530,14 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
       facId: matchingFac?.id || null,
       extraFactionCount: extraFactions.length,
       extraFactionNames: extraFactions.map((fe) => fe.title),
-      surfaceCampTitle: surfaceCampCard?.title || '',
+      surfaceCampTitle,
+      surfaceCampShortTitle: shortenCampLabel(surfaceCampTitle || primaryZone?.title || ''),
       actualCampId: ch.actualCampId || '',
-      actualCampTitle: actualCampCard?.title || '未定阵营'
+      actualCampTitle,
+      actualCampShortTitle: isSpy ? shortenCampLabel(actualCampTitle) : '',
+      actualCampColor
     };
 
-    const primaryZone = zoneMap.get(primaryZoneId);
     if (matchingFac) {
       matchingFac.chars.push(charItem);
     } else {
@@ -528,8 +565,70 @@ export function buildPowerBoardModel(cards = {}, cardIndex = new Map(), allEdges
     zones.push(virtualZone);
   }
 
+  const emptyZones = zones.filter((z) => !z.isVirtual && z.totalChars === 0);
+  const populatedZones = zones.filter((z) =>
+    z.isVirtual ? z.factions.length > 0 || z.independentChars.length > 0 : z.totalChars > 0
+  );
+
+  // 按视觉预估高度降序贪心分两栏（LPT），避免「长街市井阵营 vs 小阵营」出现巨型空白区
+  const estimateZoneWeight = (z) =>
+    z.collapsed ? 1.5 : 3 + z.factions.length * 1.4 + z.totalChars * 1.15;
+  const colA = [];
+  const colB = [];
+  let weightA = 0;
+  let weightB = 0;
+  const weightedOrder = populatedZones
+    .map((z, idx) => ({ z, idx, weight: estimateZoneWeight(z) }))
+    .sort((a, b) => b.weight - a.weight || a.idx - b.idx);
+
+  for (const item of weightedOrder) {
+    if (populatedZones.length <= 1 || weightA <= weightB) {
+      colA.push(item.z);
+      weightA += item.weight;
+    } else {
+      colB.push(item.z);
+      weightB += item.weight;
+    }
+  }
+  const balancedColumns = colB.length > 0 ? [colA, colB] : [colA, []];
+
+  // 按真实效力阵营聚合所有可见暗桩（供右侧分组汇总渲染）
+  const spyGroupMap = new Map();
+  for (const z of populatedZones) {
+    const zoneChars = [
+      ...z.factions.flatMap((fe) => fe.chars),
+      ...z.independentChars
+    ];
+    for (const ch of zoneChars) {
+      if (!ch.isSpy) continue;
+      const key = ch.actualCampId || '__unknown__';
+      if (!spyGroupMap.has(key)) {
+        spyGroupMap.set(key, {
+          actualCampId: ch.actualCampId || '',
+          actualCampTitle: ch.actualCampTitle || '未定阵营',
+          actualCampShortTitle: ch.actualCampShortTitle || '未定',
+          accentColor: ch.actualCampColor || '#B94437',
+          chars: []
+        });
+      }
+      spyGroupMap.get(key).chars.push({
+        id: ch.id,
+        title: ch.title,
+        role: ch.role,
+        zoneId: ch.zoneId,
+        surfaceCampTitle: ch.surfaceCampTitle || z.title,
+        surfaceCampShortTitle: ch.surfaceCampShortTitle || z.shortTitle
+      });
+    }
+  }
+  const spyGroups = Array.from(spyGroupMap.values()).sort((a, b) => b.chars.length - a.chars.length);
+
   return {
     zones,
+    emptyZones,
+    populatedZones,
+    balancedColumns,
+    spyGroups,
     spyLinks,
     visibleNodeIds,
     totalSourceNodes,

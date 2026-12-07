@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createDemoSnapshot } from '../public/js/demo-data.js';
 import { buildCardIndex } from '../public/js/utils/dom.js';
 import {
+  CAMP_ACCENT_PALETTE,
   MAX_EGO_SECOND_HOP_NODES,
   buildFilteredLensScene,
   buildPowerBoardModel,
@@ -14,7 +15,8 @@ import {
   computeFocusNeighbors,
   hasActiveGraphFilters,
   normalizeGraphRuntime,
-  resetGraphFilters
+  resetGraphFilters,
+  shortenCampLabel
 } from '../public/js/core/graph-model.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -236,15 +238,67 @@ describe('graph-model nested power board, filters, 2-hop ego & highlight UI fixe
     assert.ok(hop2Nodes.length <= MAX_EGO_SECOND_HOP_NODES);
   });
 
-  it('ships nested power-board DOM, quiet bypass CSS, and two-row highlight inspector fix in source', async () => {
+  it('balances populated masonry columns, isolates empty camps into shelf, and groups spies cleanly (v2.4.1)', () => {
+    const cards = {
+      camp: [
+        { id: 'c_guard', title: '青澜港务阵营', maturity: '🟢 已锁定' },
+        { id: 'c_mist', title: '雾岛星议阵营', maturity: '🟡 暂定草案' },
+        { id: 'c_empty', title: '空壳待启阵营', maturity: '🟣 灵感孵化' },
+        { id: 'c_street', title: '长街散户 / 独立客栈', maturity: '🟢 已锁定' }
+      ],
+      fac: [
+        { id: 'f_empty', title: '零成员行会', campId: 'c_empty', tier: '跨界组织' },
+        { id: 'f_escort', title: '顺风商队', campId: 'c_street', tier: '地方行帮' }
+      ],
+      loc: [],
+      rule: [],
+      char: [
+        { id: 'ch_1', title: '顾承岳', role: '核心配角', factionIds: [], surfaceCampId: 'c_guard', actualCampId: 'c_guard' },
+        { id: 'ch_2', title: '江暮云', role: '幕后推手', factionIds: [], surfaceCampId: 'c_mist', actualCampId: 'c_mist' },
+        { id: 'ch_s1', title: '沈小渔（船妹）', role: '主角', factionIds: ['f_escort'], surfaceCampId: 'c_street', actualCampId: 'c_empty' },
+        { id: 'ch_s2', title: '韩阿叔（老掌柜）', role: '核心配角', factionIds: [], surfaceCampId: 'c_street', actualCampId: 'c_guard' },
+        { id: 'ch_s3', title: '严老板', role: '关键对手', factionIds: [], surfaceCampId: 'c_street', actualCampId: 'c_empty' }
+      ],
+      beat: [],
+      clue: []
+    };
+    const idx = buildCardIndex(cards);
+    const edges = collectAllEdges(cards, idx);
+    const board = buildPowerBoardModel(cards, idx, edges, { lens: 'power' });
+
+    assert.equal(shortenCampLabel('青澜港务阵营'), '青澜港务');
+    assert.equal(shortenCampLabel('长街散户 / 独立客栈'), '长街散户');
+    assert.equal(board.emptyZones.map((z) => z.id).join(','), 'c_empty');
+    assert.equal(board.emptyZones[0].incomingSpyCount, 2);
+    assert.equal(board.populatedZones.length, 3);
+    assert.equal(board.balancedColumns[0].length + board.balancedColumns[1].length, 3);
+    assert.ok(board.balancedColumns[0].length >= 1 && board.balancedColumns[1].length >= 1);
+    assert.equal(board.spyGroups.length, 2);
+    assert.equal(board.spyGroups[0].actualCampId, 'c_empty');
+    assert.equal(board.spyGroups[0].chars.length, 2);
+    assert.ok(CAMP_ACCENT_PALETTE.includes(board.populatedZones[0].accentColor));
+  });
+
+  it('ships wire-free masonry DOM, grouped spy inspector, quiet bypass CSS, and zero overlay SVG in source', async () => {
     const graphJs = await fs.readFile(path.join(rootDir, 'public/js/views/relation-graph.js'), 'utf8');
     const css = await fs.readFile(path.join(rootDir, 'public/styles/workshop.css'), 'utf8');
 
     assert.match(graphJs, /power-board-stage/);
+    assert.match(graphJs, /power-empty-shelf/);
+    assert.match(graphJs, /power-masonry/);
+    assert.match(graphJs, /power-char-row/);
+    assert.match(graphJs, /power-dest-pill/);
+    assert.match(graphJs, /graph-spy-group/);
     assert.match(graphJs, /graph-highlight-item/);
     assert.match(graphJs, /graph-filter-bar/);
     assert.match(graphJs, /data-ego-depth/);
     assert.match(graphJs, /_lastNodeClick/);
+    assert.doesNotMatch(graphJs, /power-overlay-svg/);
+    assert.doesNotMatch(graphJs, /drawPowerOverlayLinks/);
+    assert.match(css, /\.power-masonry\s*\{/);
+    assert.match(css, /\.power-char-row\s*\{/);
+    assert.match(css, /\.power-dest-pill\s*\{/);
+    assert.match(css, /\.graph-spy-group\s*\{/);
     assert.match(css, /\.graph-highlight-item\s*\{/);
     assert.match(css, /\.graph-highlight-title\s*\{/);
     assert.match(css, /\.maturity-inline\s+svg\s*\{[\s\S]*width:\s*12px/);

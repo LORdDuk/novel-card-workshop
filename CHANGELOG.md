@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.4.1 — 关系图谱极简棋盘名录重构与云端默认 30 分钟同步（2026-12-07）
+- **方案一 · 「权力与人物」彻底告别 SVG 飞线与截断拥挤（[graph-model.js](./public/js/core/graph-model.js)、[relation-graph.js](./public/js/views/relation-graph.js)、[workshop.css](./public/styles/workshop.css)）**：
+  - 彻底移除权力分区板上的 SVG 覆盖层与跨阵营飞线，悬停或单击任意阵营/势力/角色时通过**双向颜色共鸣**关联凸显隐入与驻外暗桩，不再遮挡任何人物标题。
+  - **空壳阵营自动收拢顶部轻条 + LPT 双栏均衡名录**：明面直属 `0` 人的阵营自动折叠到 `.power-empty-shelf` 胶囊条；其余有成员阵营按体量贪心均衡分入双栏 `.power-masonry`，彻底消除大阵营旁侧的巨型空白区。
+  - **整行人物展示 + 右栏按阵营分组汇总**：将两列窄卡片升级为整行 `.power-char-row`，带括号长人名完整展示不截断；右侧待选态改用 `.graph-spy-group` 按真实效力阵营分组列出暗桩，选中阵营时区分为「隐入本阵营的暗桩 / 下辖势力与明面成员 / 其他关联」。
+- **Cloudflare 云端自动同步默认调整为 `30 分钟`（[sync-prefs.js](./public/js/core/sync-prefs.js)、[settings-modal.js](./public/js/components/settings-modal.js)、[app.js](./public/js/app.js)）**：
+  - 将非本地部署环境（Cloudflare D1 / KV / serverless）的默认自动同步频率由 `30s` 调整为 **`30min`（`1800` 秒）**，显著降低云端 Workers / D1 读写配额消耗；本地 `node server.mjs` 与 Docker 自托管继续默认「修改后立即保存（`0` 秒）」。
+
 ## v2.4.0 — 关系图谱全架构升级：阵营嵌套分区、多维筛选、静默弧线与 2 跳漫游（2026-12-07）
 - **方案 A · 「权力与人物」升级为可折叠阵营嵌套分区板（[graph-model.js](./public/js/core/graph-model.js)、[relation-graph.js](./public/js/views/relation-graph.js)、[workshop.css](./public/styles/workshop.css)）**：
   - 将原先高交叉的 `阵营 → 势力 → 角色` 三列直连图重构为**容器嵌套分区 + 紧凑角色网格**，默认消除 80% 冗余归属连线，支持一键「全部折叠 / 全部展开」或按单个阵营折叠，从根源避免中后期上百角色变成单列长蛇阵。

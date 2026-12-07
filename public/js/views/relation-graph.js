@@ -9,7 +9,8 @@ import {
   computeFocusNeighbors,
   hasActiveGraphFilters,
   normalizeGraphRuntime,
-  resetGraphFilters
+  resetGraphFilters,
+  shortenCampLabel
 } from '../core/graph-model.js';
 import {
   buildCardIndex,
@@ -247,7 +248,12 @@ function renderNodeSvg(node, activeId, focusNeighbors, isEgoCenter, compact) {
 }
 
 function renderPowerBoardHtml(model, rt) {
-  if (model.zones.length === 0) {
+  const populatedZones = model.populatedZones || [];
+  const emptyZones = model.emptyZones || [];
+  const balancedCols = model.balancedColumns || [populatedZones, []];
+  const [colA, colB] = balancedCols;
+
+  if (populatedZones.length === 0 && emptyZones.length === 0) {
     return `
       <div class="graph-stage-empty">
         <p>当前筛选条件下没有可展示的阵营、势力或角色，可点击右上角「重置筛选」查看全貌。</p>
@@ -255,9 +261,9 @@ function renderPowerBoardHtml(model, rt) {
     `;
   }
 
-  const renderCharChip = (ch) => {
+  const renderCharRow = (ch) => {
     const isSelected = rt.focusId === ch.id;
-    const classes = ['power-char-chip'];
+    const classes = ['power-char-row'];
     if (ch.isSpy) classes.push('is-spy');
     if (isSelected) classes.push('is-selected');
 
@@ -271,150 +277,190 @@ function renderPowerBoardHtml(model, rt) {
         data-actual-camp="${escapeHtml(ch.actualCampId || '')}"
         title="${escapeHtml(ch.title)}${ch.role ? ` · ${escapeHtml(ch.role)}` : ''}${
           ch.isSpy ? `（暗桩 ⇢ ${escapeHtml(ch.actualCampTitle)}）` : ''
-        }｜单击高亮，双击打开详情"
+        }｜单击联动高亮，双击打开详情"
       >
-        <span class="power-char-top">
+        <span class="power-char-main">
           <span class="power-char-name">${escapeHtml(ch.title)}</span>
           ${ch.role ? `<span class="power-char-role">${escapeHtml(ch.role)}</span>` : ''}
         </span>
-        ${
-          ch.isSpy || ch.extraFactionCount > 0
-            ? `<span class="power-char-badges">
-                ${
-                  ch.isSpy
-                    ? `<span class="power-spy-pill">暗桩 ⇢ ${escapeHtml(ch.actualCampTitle)}</span>`
-                    : ''
-                }
-                ${
-                  ch.extraFactionCount > 0
-                    ? `<span class="power-extra-fac" title="兼属：${escapeHtml(ch.extraFactionNames.join('、'))}">+${ch.extraFactionCount} 势力</span>`
-                    : ''
-                }
-              </span>`
-            : ''
-        }
+        <span class="power-char-meta">
+          ${
+            ch.extraFactionCount > 0
+              ? `<span class="power-extra-fac" title="兼属：${escapeHtml(ch.extraFactionNames.join('、'))}">+${ch.extraFactionCount} 势力</span>`
+              : ''
+          }
+          ${
+            ch.isSpy
+              ? `<span class="power-dest-pill" style="--dest-accent: ${escapeHtml(ch.actualCampColor || '#B94437')}" title="真实效力：${escapeHtml(ch.actualCampTitle)}">
+                  <span class="power-dest-dot" aria-hidden="true"></span>
+                  <span>实属 ${escapeHtml(ch.actualCampShortTitle || ch.actualCampTitle)}</span>
+                </span>`
+              : '<span class="power-direct-tag">直属</span>'
+          }
+        </span>
       </button>
     `;
   };
 
-  const zonesHtml = model.zones
-    .map((zone) => {
-      const isSelected = rt.focusId === zone.id;
-      const collapsed = Boolean(zone.collapsed);
-      const maturityHtml = zone.camp?.maturity ? renderMaturityIndicator(zone.camp.maturity) : '';
+  const renderCampCard = (zone) => {
+    const isSelected = rt.focusId === zone.id;
+    const collapsed = Boolean(zone.collapsed);
+    const maturityHtml = zone.camp?.maturity ? renderMaturityIndicator(zone.camp.maturity) : '';
 
-      const factionsHtml = zone.factions
-        .map((facEntry) => {
-          const isFacSelected = rt.focusId === facEntry.id;
-          return `
-            <section class="power-fac-box${isFacSelected ? ' is-selected' : ''}" data-fac-id="${escapeHtml(facEntry.id)}">
-              <div
-                class="power-fac-head"
-                role="button"
-                tabindex="0"
-                data-node-id="${escapeHtml(facEntry.id)}"
-                data-node-type="fac"
-                title="${escapeHtml(facEntry.title)}｜单击聚焦，双击打开详情"
-              >
-                <span class="power-fac-title-wrap">
-                  <strong class="power-fac-title">${escapeHtml(facEntry.title)}</strong>
-                  ${facEntry.tier ? `<span class="power-fac-tier">${escapeHtml(facEntry.tier)}</span>` : ''}
-                </span>
-                <span class="power-fac-count tabular-nums">${facEntry.chars.length} 人</span>
-              </div>
-              ${
-                facEntry.chars.length > 0
-                  ? `<div class="power-char-grid">${facEntry.chars.map(renderCharChip).join('')}</div>`
-                  : `<div class="power-fac-empty">暂无挂接角色</div>`
-              }
-            </section>
-          `;
-        })
-        .join('');
-
-      const indepHtml =
-        zone.independentChars.length > 0
-          ? `
-            <section class="power-unaligned-box">
-              <div class="power-unaligned-head">
-                <span>${zone.isVirtual ? '未定势力 / 无阵营人物' : '无具体势力 / 散人'}</span>
-                <span class="tabular-nums">${zone.independentChars.length} 人</span>
-              </div>
-              <div class="power-char-grid">${zone.independentChars.map(renderCharChip).join('')}</div>
-            </section>
-          `
-          : '';
-
-      const emptyZoneHtml =
-        !zone.factions.length && !zone.independentChars.length
-          ? `<div class="power-zone-empty">该阵营暂未关联具体势力与角色</div>`
-          : '';
-
-      return `
-        <article
-          class="power-camp-card${collapsed ? ' is-collapsed' : ''}${isSelected ? ' is-selected' : ''}${
-            zone.isVirtual ? ' is-virtual' : ''
-          }"
-          data-camp-card="${escapeHtml(zone.id)}"
-        >
-          <header class="power-camp-head" data-camp-head="${escapeHtml(zone.id)}">
+    const factionsHtml = zone.factions
+      .map((facEntry) => {
+        const isFacSelected = rt.focusId === facEntry.id;
+        return `
+          <section class="power-fac-box${isFacSelected ? ' is-selected' : ''}" data-fac-id="${escapeHtml(facEntry.id)}">
+            <div
+              class="power-fac-head"
+              role="button"
+              tabindex="0"
+              data-node-id="${escapeHtml(facEntry.id)}"
+              data-node-type="fac"
+              title="${escapeHtml(facEntry.title)}｜单击聚焦，双击打开详情"
+            >
+              <span class="power-fac-title-wrap">
+                <strong class="power-fac-title">${escapeHtml(facEntry.title)}</strong>
+                ${facEntry.tier ? `<span class="power-fac-tier">${escapeHtml(facEntry.tier)}</span>` : ''}
+              </span>
+              <span class="power-fac-count tabular-nums">${facEntry.chars.length} 人</span>
+            </div>
             ${
-              zone.isVirtual
-                ? `<div class="power-camp-main">
-                    <div class="power-camp-title-row">
-                      <h3 class="power-camp-title">${escapeHtml(zone.title)}</h3>
-                    </div>
-                    <div class="power-camp-stats tabular-nums">
-                      <span>${zone.factions.length} 个未归属势力</span>
-                      <span>${zone.totalChars} 位角色</span>
-                    </div>
-                  </div>`
-                : `<button
+              facEntry.chars.length > 0
+                ? `<div class="power-char-list">${facEntry.chars.map(renderCharRow).join('')}</div>`
+                : `<div class="power-fac-empty">暂无挂接角色</div>`
+            }
+          </section>
+        `;
+      })
+      .join('');
+
+    const indepHtml =
+      zone.independentChars.length > 0
+        ? `
+          <section class="power-unaligned-box">
+            <div class="power-unaligned-head">
+              <span>${zone.isVirtual ? '未定势力 / 无阵营人物' : '无具体势力 / 散人'}</span>
+              <span class="tabular-nums">${zone.independentChars.length} 人</span>
+            </div>
+            <div class="power-char-list">${zone.independentChars.map(renderCharRow).join('')}</div>
+          </section>
+        `
+        : '';
+
+    const emptyZoneHtml =
+      !zone.factions.length && !zone.independentChars.length
+        ? `<div class="power-zone-empty">该阵营暂未关联具体势力与角色</div>`
+        : '';
+
+    return `
+      <article
+        class="power-camp-card${collapsed ? ' is-collapsed' : ''}${isSelected ? ' is-selected' : ''}${
+          zone.isVirtual ? ' is-virtual' : ''
+        }"
+        data-camp-card="${escapeHtml(zone.id)}"
+        style="--camp-accent: ${escapeHtml(zone.accentColor || '#2F6A57')}"
+      >
+        <header class="power-camp-head" data-camp-head="${escapeHtml(zone.id)}">
+          ${
+            zone.isVirtual
+              ? `<div class="power-camp-main">
+                  <div class="power-camp-title-row">
+                    <h3 class="power-camp-title">${escapeHtml(zone.title)}</h3>
+                  </div>
+                  <div class="power-camp-stats tabular-nums">
+                    <span>${zone.factions.length} 个未归属势力</span>
+                    <span>${zone.totalChars} 位角色</span>
+                  </div>
+                </div>`
+              : `<button
+                  type="button"
+                  class="power-camp-main"
+                  data-node-id="${escapeHtml(zone.id)}"
+                  data-node-type="camp"
+                  title="${escapeHtml(zone.title)}｜单击高亮相关暗桩与成员，双击打开详情"
+                >
+                  <span class="power-camp-title-row">
+                    <span class="power-camp-title">${escapeHtml(zone.title)}</span>
+                    ${maturityHtml}
+                  </span>
+                  <span class="power-camp-stats tabular-nums">
+                    <span>势力 ${zone.factions.length}</span>
+                    <span>角色 ${zone.totalChars}</span>
+                    ${zone.spyCount > 0 ? `<span class="is-accent">驻外暗桩 ${zone.spyCount}</span>` : ''}
+                    ${zone.incomingSpyCount > 0 ? `<span class="is-incoming">隐入暗桩 ${zone.incomingSpyCount}</span>` : ''}
+                  </span>
+                </button>`
+          }
+          <button
+            type="button"
+            class="btn btn-icon btn-ghost power-collapse-btn"
+            data-toggle-camp-collapse="${escapeHtml(zone.id)}"
+            aria-expanded="${collapsed ? 'false' : 'true'}"
+            aria-label="${collapsed ? `展开 ${escapeHtml(zone.title)}` : `折叠 ${escapeHtml(zone.title)}`}"
+            title="${collapsed ? '展开该阵营' : '折叠该阵营'}"
+          >
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="${collapsed ? 'M5 3.5L8.5 7 5 10.5' : 'M3.5 5.25L7 8.75l3.5-3.5'}" />
+            </svg>
+          </button>
+        </header>
+        ${
+          collapsed
+            ? ''
+            : `<div class="power-camp-body">${factionsHtml}${indepHtml}${emptyZoneHtml}</div>`
+        }
+      </article>
+    `;
+  };
+
+  const emptyShelfHtml =
+    emptyZones.length > 0
+      ? `
+        <div class="power-empty-shelf" aria-label="暂无直属角色的阵营">
+          <span class="power-empty-label">暂无直属角色的阵营</span>
+          <div class="power-empty-chips">
+            ${emptyZones
+              .map((zone) => {
+                const isSelected = rt.focusId === zone.id;
+                return `
+                  <button
                     type="button"
-                    class="power-camp-main"
+                    class="power-empty-chip${isSelected ? ' is-selected' : ''}"
                     data-node-id="${escapeHtml(zone.id)}"
                     data-node-type="camp"
-                    title="${escapeHtml(zone.title)}｜单击高亮相关暗桩与成员，双击打开详情"
+                    style="--camp-accent: ${escapeHtml(zone.accentColor || '#B46B1E')}"
+                    title="${escapeHtml(zone.title)}｜单击高亮隐入暗桩与成员，双击打开详情"
                   >
-                    <span class="power-camp-title-row">
-                      <span class="power-camp-title">${escapeHtml(zone.title)}</span>
-                      ${maturityHtml}
-                    </span>
-                    <span class="power-camp-stats tabular-nums">
-                      <span>势力 ${zone.factions.length}</span>
-                      <span>角色 ${zone.totalChars}</span>
-                      ${zone.spyCount > 0 ? `<span class="is-accent">驻外/暗桩 ${zone.spyCount}</span>` : ''}
-                      ${zone.incomingSpyCount > 0 ? `<span class="is-accent">隐入暗桩 ${zone.incomingSpyCount}</span>` : ''}
-                    </span>
-                  </button>`
-            }
-            <button
-              type="button"
-              class="btn btn-icon btn-ghost power-collapse-btn"
-              data-toggle-camp-collapse="${escapeHtml(zone.id)}"
-              aria-expanded="${collapsed ? 'false' : 'true'}"
-              aria-label="${collapsed ? `展开 ${escapeHtml(zone.title)}` : `折叠 ${escapeHtml(zone.title)}`}"
-              title="${collapsed ? '展开该阵营' : '折叠该阵营'}"
-            >
-              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="${collapsed ? 'M5 3.5L8.5 7 5 10.5' : 'M3.5 5.25L7 8.75l3.5-3.5'}" />
-              </svg>
-            </button>
-          </header>
-          ${
-            collapsed
-              ? ''
-              : `<div class="power-camp-body">${factionsHtml}${indepHtml}${emptyZoneHtml}</div>`
-          }
-        </article>
-      `;
-    })
-    .join('');
+                    <span class="power-camp-dot" aria-hidden="true"></span>
+                    <span class="power-empty-title">${escapeHtml(zone.title)}</span>
+                    <span class="power-empty-meta tabular-nums">势力 ${zone.factions.length}${
+                      zone.incomingSpyCount > 0 ? ` · 隐入暗桩 ${zone.incomingSpyCount}` : ''
+                    }</span>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : '';
+
+  const masonryHtml =
+    populatedZones.length > 0
+      ? `
+        <div class="power-masonry${colB.length === 0 ? ' is-single-col' : ''}">
+          <div class="power-masonry-col">${colA.map(renderCampCard).join('')}</div>
+          ${colB.length > 0 ? `<div class="power-masonry-col">${colB.map(renderCampCard).join('')}</div>` : ''}
+        </div>
+      `
+      : '';
 
   return `
-    <div class="power-board-stage${rt.showAllSpyLinks ? ' show-all-spy' : ''}" id="power-board-stage">
-      <svg class="power-overlay-svg" id="power-overlay-svg" aria-hidden="true"></svg>
-      <div class="power-camp-grid">${zonesHtml}</div>
+    <div class="power-board-stage" id="power-board-stage">
+      ${emptyShelfHtml}
+      ${masonryHtml}
     </div>
   `;
 }
@@ -426,7 +472,8 @@ function renderInspectorHtml({
   cardIndex,
   allEdges,
   lensDef,
-  sceneNodeIds
+  sceneNodeIds,
+  powerModel
 }) {
   if (activeCard) {
     const typeDef = getCardType(activeCard._typeKey);
@@ -464,31 +511,98 @@ function renderInspectorHtml({
         title: other.title,
         typeName: otherType?.name.replace(/与.+$/, '') || other._typeKey,
         label: e.label,
-        accent: e.accent
+        accent: e.accent,
+        other
       });
     }
 
-    const relationsHtml =
-      relatedItems.length > 0
-        ? `
-          <div class="graph-inspector-rel">
-            <div class="graph-inspector-subhead">直接关联（${relatedItems.length}）</div>
-            <div class="graph-rel-list">
-              ${relatedItems
-                .map(
-                  (r) => `
-                  <button type="button" class="graph-rel-item" data-inspect-jump="${escapeHtml(r.id)}">
-                    <span class="graph-rel-tag${r.accent ? ' is-accent' : ''}">${escapeHtml(r.label)}</span>
-                    <span class="graph-rel-name" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</span>
-                    <span class="graph-rel-type">${escapeHtml(r.typeName)}</span>
-                  </button>
-                `
-                )
-                .join('')}
+    let relationsHtml = '';
+    if (rt.lens === 'power' && activeCard._typeKey === 'camp' && relatedItems.length > 0) {
+      const incomingSpies = [];
+      const campMembers = [];
+      const otherLinks = [];
+
+      for (const item of relatedItems) {
+        const ch = item.other;
+        if (ch._typeKey === 'char' && isDoubleAgent(ch) && ch.actualCampId === activeCard.id) {
+          const surf = shortenCampLabel(cardIndex.get(ch.surfaceCampId)?.title || '未定');
+          incomingSpies.push({
+            id: ch.id,
+            title: ch.title,
+            tag: '隐入暗桩',
+            subType: `潜伏于 ${surf}`,
+            accent: true
+          });
+        } else if (ch._typeKey === 'fac' || ch._typeKey === 'char') {
+          const isOutSpy = ch._typeKey === 'char' && isDoubleAgent(ch);
+          const dest = isOutSpy ? shortenCampLabel(cardIndex.get(ch.actualCampId)?.title || '未定') : '';
+          campMembers.push({
+            id: ch.id,
+            title: ch.title,
+            tag: ch._typeKey === 'fac' ? '下辖势力' : isOutSpy ? `实属 ${dest}` : '直属',
+            subType: item.typeName,
+            accent: isOutSpy
+          });
+        } else {
+          otherLinks.push({
+            id: ch.id,
+            title: ch.title,
+            tag: item.label,
+            subType: item.typeName,
+            accent: item.accent
+          });
+        }
+      }
+
+      const renderGroupSection = (title, rows) =>
+        rows.length > 0
+          ? `
+            <div class="graph-inspector-rel">
+              <div class="graph-inspector-subhead">${escapeHtml(title)}（${rows.length}）</div>
+              <div class="graph-rel-list">
+                ${rows
+                  .map(
+                    (r) => `
+                    <button type="button" class="graph-rel-item" data-inspect-jump="${escapeHtml(r.id)}">
+                      <span class="graph-rel-tag${r.accent ? ' is-accent' : ''}">${escapeHtml(r.tag)}</span>
+                      <span class="graph-rel-name" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</span>
+                      <span class="graph-rel-type">${escapeHtml(r.subType)}</span>
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
             </div>
-          </div>
-        `
-        : '<div class="graph-inspector-empty">该卡片暂未建立任何跨卡关联。</div>';
+          `
+          : '';
+
+      relationsHtml =
+        renderGroupSection('隐入本阵营的暗桩', incomingSpies) +
+        renderGroupSection('下辖势力与明面成员', campMembers) +
+        renderGroupSection('其他涉事关联', otherLinks);
+    } else {
+      relationsHtml =
+        relatedItems.length > 0
+          ? `
+            <div class="graph-inspector-rel">
+              <div class="graph-inspector-subhead">直接关联（${relatedItems.length}）</div>
+              <div class="graph-rel-list">
+                ${relatedItems
+                  .map(
+                    (r) => `
+                    <button type="button" class="graph-rel-item" data-inspect-jump="${escapeHtml(r.id)}">
+                      <span class="graph-rel-tag${r.accent ? ' is-accent' : ''}">${escapeHtml(r.label)}</span>
+                      <span class="graph-rel-name" title="${escapeHtml(r.title)}">${escapeHtml(r.title)}</span>
+                      <span class="graph-rel-type">${escapeHtml(r.typeName)}</span>
+                    </button>
+                  `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+          : '<div class="graph-inspector-empty">该卡片暂未建立任何跨卡关联。</div>';
+    }
 
     const canCenterEgo = rt.lens !== 'ego' || rt.egoId !== activeCard.id;
 
@@ -536,22 +650,11 @@ function renderInspectorHtml({
     `;
   }
 
-  // Idle inspector: 方案 D 两行排版重点列表，彻底避免长标签挤压角色姓名
-  const highlights = [];
+  // Idle inspector: 方案一在 power 透镜展示「暗桩去向分组汇总」，其他透镜展示两行「当前视图重点」
   if (rt.lens === 'power') {
-    for (const ch of cards.char || []) {
-      if (isDoubleAgent(ch) && sceneNodeIds.has(ch.id)) {
-        const surf = cardIndex.get(ch.surfaceCampId)?.title || '未定';
-        const act = cardIndex.get(ch.actualCampId)?.title || '未定';
-        highlights.push({
-          id: ch.id,
-          title: ch.title,
-          tag: '暗桩',
-          note: `${surf} → ${act}`,
-          accent: true
-        });
-      }
-    }
+    const spyGroups = powerModel?.spyGroups || [];
+    const totalSpies = spyGroups.reduce((sum, g) => sum + g.chars.length, 0);
+    const unalignedChars = [];
     for (const ch of cards.char || []) {
       if (
         sceneNodeIds.has(ch.id) &&
@@ -560,16 +663,96 @@ function renderInspectorHtml({
         !ch.surfaceCampId &&
         !ch.actualCampId
       ) {
-        highlights.push({
-          id: ch.id,
-          title: ch.title,
-          tag: '无归属',
-          note: '尚未加入任何势力或阵营',
-          accent: false
-        });
+        unalignedChars.push(ch);
       }
     }
-  } else if (rt.lens === 'world') {
+
+    const spyGroupsHtml =
+      spyGroups.length > 0
+        ? `
+          <div class="graph-inspector-rel">
+            <div class="graph-inspector-subhead">暗桩去向分组汇总（${totalSpies} · 点击联动）</div>
+            <div class="graph-spy-groups">
+              ${spyGroups
+                .map(
+                  (g) => `
+                  <section class="graph-spy-group" style="--group-accent: ${escapeHtml(g.accentColor)}">
+                    ${
+                      g.actualCampId
+                        ? `<button type="button" class="graph-spy-group-head" data-inspect-jump="${escapeHtml(g.actualCampId)}">
+                            <span class="graph-spy-group-title">实属 · ${escapeHtml(g.actualCampTitle)}</span>
+                            <span class="graph-spy-group-count tabular-nums">${g.chars.length} 人</span>
+                          </button>`
+                        : `<div class="graph-spy-group-head is-static">
+                            <span class="graph-spy-group-title">实属 · ${escapeHtml(g.actualCampTitle)}</span>
+                            <span class="graph-spy-group-count tabular-nums">${g.chars.length} 人</span>
+                          </div>`
+                    }
+                    <div class="graph-spy-mini-list">
+                      ${g.chars
+                        .map(
+                          (c) => `
+                          <button type="button" class="graph-spy-mini-chip" data-inspect-jump="${escapeHtml(c.id)}" title="${escapeHtml(c.title)} · 潜伏于 ${escapeHtml(c.surfaceCampTitle || '当前')}">
+                            ${escapeHtml(c.title)}
+                          </button>
+                        `
+                        )
+                        .join('')}
+                    </div>
+                  </section>
+                `
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    const unalignedHtml =
+      unalignedChars.length > 0
+        ? `
+          <div class="graph-inspector-rel">
+            <div class="graph-inspector-subhead">无阵营散人（${unalignedChars.length}）</div>
+            <div class="graph-spy-mini-list">
+              ${unalignedChars
+                .map(
+                  (ch) => `
+                  <button type="button" class="graph-spy-mini-chip" data-inspect-jump="${escapeHtml(ch.id)}">
+                    ${escapeHtml(ch.title)}
+                  </button>
+                `
+                )
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
+
+    return `
+      <aside class="graph-inspector" aria-label="关系图谱说明与暗桩汇总">
+        <div class="graph-inspector-head">
+          <div class="graph-inspector-meta"><span>当前透镜</span></div>
+        </div>
+        <h2 class="graph-inspector-title">${escapeHtml(lensDef.label)}</h2>
+        <p class="graph-inspector-desc">${escapeHtml(lensDef.desc)}</p>
+
+        <div class="graph-legend">
+          <div class="graph-inspector-subhead">图例</div>
+          <div class="graph-legend-item"><span class="legend-zone-chip">阵营 → 势力 → 角色行</span><span>双栏均衡名录，零连线遮挡</span></div>
+          <div class="graph-legend-item"><span class="power-dest-dot is-legend" aria-hidden="true"></span><span>色点标明暗桩实际阵营，悬停或单击共鸣高亮</span></div>
+        </div>
+
+        ${
+          spyGroupsHtml || unalignedHtml
+            ? `${spyGroupsHtml}${unalignedHtml}`
+            : '<div class="graph-inspector-empty">点击左侧任意阵营、势力或角色行，可联动高亮并查看详情。</div>'
+        }
+      </aside>
+    `;
+  }
+
+  const highlights = [];
+  if (rt.lens === 'world') {
     for (const ch of cards.char || []) {
       if (!(ch.locIds || []).length && sceneNodeIds.has(ch.id)) {
         highlights.push({
@@ -615,23 +798,14 @@ function renderInspectorHtml({
   const shownHighlights = rt.showAllHighlights ? highlights : highlights.slice(0, maxInitialHighlights);
   const canToggleMore = highlights.length > maxInitialHighlights;
 
-  const legendHtml =
-    rt.lens === 'power'
-      ? `
-        <div class="graph-legend">
-          <div class="graph-inspector-subhead">图例</div>
-          <div class="graph-legend-item"><span class="legend-zone-chip">阵营 → 势力 → 角色</span><span>容器嵌套直接表达归属</span></div>
-          <div class="graph-legend-item"><span class="legend-line is-accent"></span><span>悬停或选中暗桩显现跨阵营虚线弧</span></div>
-        </div>
-      `
-      : `
-        <div class="graph-legend">
-          <div class="graph-inspector-subhead">图例</div>
-          <div class="graph-legend-item"><span class="legend-line is-solid"></span><span>直接从属或涉事关联</span></div>
-          <div class="graph-legend-item"><span class="legend-line is-accent"></span><span>伏笔埋设 / 二跳关键连接</span></div>
-          <div class="graph-legend-item"><span class="legend-box-dashed"></span><span>伏笔待定 / 二跳延伸卡片</span></div>
-        </div>
-      `;
+  const legendHtml = `
+    <div class="graph-legend">
+      <div class="graph-inspector-subhead">图例</div>
+      <div class="graph-legend-item"><span class="legend-line is-solid"></span><span>直接从属或涉事关联</span></div>
+      <div class="graph-legend-item"><span class="legend-line is-accent"></span><span>伏笔埋设 / 二跳关键连接</span></div>
+      <div class="graph-legend-item"><span class="legend-box-dashed"></span><span>伏笔待定 / 二跳延伸卡片</span></div>
+    </div>
+  `;
 
   return `
     <aside class="graph-inspector" aria-label="关系图谱说明与要点">
@@ -705,7 +879,7 @@ export function renderRelationGraphView(container, state, actions, options = {})
           ${state.demoMode ? '<span class="pill-tag">示例数据</span>' : ''}
         </div>
         <p class="page-desc">
-          按分析目的切换分层透镜；「权力与人物」采用阵营嵌套分区，按需显现跨阵营暗桩虚线弧并支持多维切片过滤。
+          按分析目的切换分层透镜；「权力与人物」采用零飞线双栏阵营名录与颜色共鸣，支持多维切片过滤。
         </p>
       </div>
       <div class="header-actions">
@@ -784,18 +958,20 @@ export function renderRelationGraphView(container, state, actions, options = {})
     `;
   }).join('');
 
+  const populatedForCollapse = powerModel?.populatedZones || [];
   const allCollapsed =
-    powerModel &&
-    powerModel.zones.length > 0 &&
-    powerModel.zones.every((z) => Boolean(rt.collapsedCamps?.[z.id]));
+    populatedForCollapse.length > 0 &&
+    populatedForCollapse.every((z) => Boolean(rt.collapsedCamps?.[z.id]));
 
   const rightControlsHtml =
     rt.lens === 'power'
-      ? `
-        <button type="button" class="btn btn-sm" id="graph-collapse-all-btn">
-          ${allCollapsed ? '全部展开' : '全部折叠'}
-        </button>
-      `
+      ? populatedForCollapse.length > 0
+        ? `
+          <button type="button" class="btn btn-sm" id="graph-collapse-all-btn">
+            ${allCollapsed ? '全部展开' : '全部折叠'}
+          </button>
+        `
+        : ''
       : rt.lens === 'ego'
         ? `
           <div class="segmented segmented-compact" role="group" aria-label="单卡透视深度">
@@ -929,23 +1105,15 @@ export function renderRelationGraphView(container, state, actions, options = {})
             : ''
         }
         ${
-          rt.lens === 'power'
+          rt.lens === 'world'
             ? `<button
                 type="button"
                 class="graph-chip-toggle"
-                id="graph-toggle-spylinks"
-                aria-pressed="${rt.showAllSpyLinks ? 'true' : 'false'}"
-                title="切换常驻展示所有跨阵营暗桩虚线弧"
-              >显示暗桩连线</button>`
-            : rt.lens === 'world'
-              ? `<button
-                  type="button"
-                  class="graph-chip-toggle"
-                  id="graph-toggle-bypass"
-                  aria-pressed="${rt.showBypassEdges ? 'true' : 'false'}"
-                  title="默认仅悬停/点击时显示「规则 → 地域」外绕弧线，开启后常驻淡显"
-                >显示绕行连线</button>`
-              : ''
+                id="graph-toggle-bypass"
+                aria-pressed="${rt.showBypassEdges ? 'true' : 'false'}"
+                title="默认仅悬停/点击时显示「规则 → 地域」外绕弧线，开启后常驻淡显"
+              >显示绕行连线</button>`
+            : ''
         }
         ${
           rt.lens !== 'ego'
@@ -1086,7 +1254,8 @@ export function renderRelationGraphView(container, state, actions, options = {})
     cardIndex,
     allEdges,
     lensDef,
-    sceneNodeIds
+    sceneNodeIds,
+    powerModel
   });
 
   container.innerHTML = `
@@ -1132,105 +1301,6 @@ export function renderRelationGraphView(container, state, actions, options = {})
     rerender: (opts) => renderRelationGraphView(container, state, actions, opts),
     actions
   });
-}
-
-function drawPowerOverlayLinks(stageEl, overlaySvg, powerModel, rt) {
-  if (!stageEl || !overlaySvg || !powerModel) return;
-  const links = powerModel.spyLinks || [];
-  const stageW = Math.max(1, stageEl.scrollWidth);
-  const stageH = Math.max(1, stageEl.scrollHeight);
-  overlaySvg.setAttribute('viewBox', `0 0 ${stageW} ${stageH}`);
-  overlaySvg.setAttribute('width', String(stageW));
-  overlaySvg.setAttribute('height', String(stageH));
-
-  if (links.length === 0) {
-    overlaySvg.innerHTML = '';
-    return;
-  }
-
-  const stageRect = stageEl.getBoundingClientRect();
-  const scrollLeft = stageEl.scrollLeft || 0;
-  const scrollTop = stageEl.scrollTop || 0;
-
-  const toLocalRect = (el) => {
-    if (!el) return null;
-    const r = el.getBoundingClientRect();
-    return {
-      left: r.left - stageRect.left + scrollLeft,
-      right: r.right - stageRect.left + scrollLeft,
-      top: r.top - stageRect.top + scrollTop,
-      bottom: r.bottom - stageRect.top + scrollTop,
-      cx: r.left - stageRect.left + scrollLeft + r.width / 2,
-      cy: r.top - stageRect.top + scrollTop + r.height / 2
-    };
-  };
-
-  const parts = [
-    `<defs>
-      <marker id="power-spy-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M 1 2 L 8 5 L 1 8 z" class="power-spy-arrowhead" />
-      </marker>
-    </defs>`
-  ];
-
-  links.forEach((link, idx) => {
-    const srcChip = stageEl.querySelector(`.power-char-chip[data-node-id="${CSS.escape(link.charId)}"]`);
-    const srcFallback = stageEl.querySelector(`.power-camp-head[data-camp-head="${CSS.escape(link.fromCampId)}"]`);
-    const dstHead = stageEl.querySelector(`.power-camp-head[data-camp-head="${CSS.escape(link.toCampId)}"]`);
-
-    const srcRect = toLocalRect(srcChip || srcFallback);
-    const dstRect = toLocalRect(dstHead);
-    if (!srcRect || !dstRect) return;
-
-    const srcRightOfDst = srcRect.cx > dstRect.cx + 24;
-    const dstRightOfSrc = dstRect.cx > srcRect.cx + 24;
-
-    const x1 = dstRightOfSrc ? srcRect.right : srcRightOfDst ? srcRect.left : srcRect.right;
-    const y1 = srcRect.cy;
-    const x2 = dstRightOfSrc ? dstRect.left + 2 : srcRightOfDst ? dstRect.right - 2 : dstRect.right - 2;
-    const y2 = dstRect.cy;
-
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy) || 1;
-    const nx = -dy / dist;
-    const ny = dx / dist;
-    const stagger = ((idx % 4) - 1.5) * 16;
-    const curveLift = Math.min(84, Math.max(26, dist * 0.16)) * (idx % 2 === 0 ? -1 : 1) + stagger;
-
-    const cx = (x1 + x2) / 2 + (Math.abs(dx) < 30 ? 48 : nx * curveLift);
-    const cy = (y1 + y2) / 2 + ny * curveLift;
-
-    const mx = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
-    const my = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
-    const labelText = `${link.charTitle} ⇢ ${link.toCampTitle}`;
-    const pillW = Math.max(66, Math.min(210, labelText.length * 10 + 18));
-
-    const isFocused =
-      rt.focusId === link.charId || rt.focusId === link.toCampId || rt.focusId === link.fromCampId;
-
-    parts.push(`
-      <g
-        class="power-spy-arc${isFocused ? ' is-active' : ''}"
-        data-spy-char="${escapeHtml(link.charId)}"
-        data-from-camp="${escapeHtml(link.fromCampId)}"
-        data-to-camp="${escapeHtml(link.toCampId)}"
-      >
-        <path
-          class="power-spy-path"
-          d="M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}"
-          fill="none"
-          marker-end="url(#power-spy-arrow)"
-        />
-        <g class="power-spy-pill-g" transform="translate(${mx.toFixed(1)}, ${my.toFixed(1)})">
-          <rect x="${(-pillW / 2).toFixed(1)}" y="-9" width="${pillW.toFixed(1)}" height="18" rx="9" class="power-spy-pill-bg" />
-          <text y="3.5" text-anchor="middle" class="power-spy-pill-text">${escapeHtml(labelText)}</text>
-        </g>
-      </g>
-    `);
-  });
-
-  overlaySvg.innerHTML = parts.join('');
 }
 
 function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, rerender, actions }) {
@@ -1374,11 +1444,6 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
     rerender();
   });
 
-  document.getElementById('graph-toggle-spylinks')?.addEventListener('click', () => {
-    rt.showAllSpyLinks = !rt.showAllSpyLinks;
-    rerender();
-  });
-
   document.getElementById('graph-toggle-bypass')?.addEventListener('click', () => {
     rt.showBypassEdges = !rt.showBypassEdges;
     rerender();
@@ -1407,13 +1472,12 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
   });
 
   document.getElementById('graph-collapse-all-btn')?.addEventListener('click', () => {
-    if (!powerModel) return;
-    const allCollapsed =
-      powerModel.zones.length > 0 &&
-      powerModel.zones.every((z) => Boolean(rt.collapsedCamps?.[z.id]));
+    const zones = powerModel?.populatedZones || [];
+    if (!zones.length) return;
+    const allCollapsed = zones.every((z) => Boolean(rt.collapsedCamps?.[z.id]));
     const next = {};
     if (!allCollapsed) {
-      for (const z of powerModel.zones) next[z.id] = true;
+      for (const z of zones) next[z.id] = true;
     }
     rt.collapsedCamps = next;
     rerender();
@@ -1463,10 +1527,9 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
     rerender();
   };
 
-  // 方案 A：权力嵌套分区板交互 + SVG 暗桩弧线动态重绘
+  // 方案一：极简棋盘名录与颜色共鸣交互（零 SVG 飞线）
   if (rt.lens === 'power') {
     const stageEl = container.querySelector('#power-board-stage');
-    const overlaySvg = container.querySelector('#power-overlay-svg');
 
     container.querySelectorAll('[data-toggle-camp-collapse]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -1479,48 +1542,70 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
     });
 
     const applyPowerHighlight = (hoverId = null) => {
-      if (!stageEl || !overlaySvg) return;
+      if (!stageEl) return;
       const targetId = hoverId || rt.focusId || null;
 
-      overlaySvg.querySelectorAll('.power-spy-arc').forEach((arcEl) => {
-        const hit =
-          targetId &&
-          (arcEl.dataset.spyChar === targetId ||
-            arcEl.dataset.fromCamp === targetId ||
-            arcEl.dataset.toCamp === targetId);
-        arcEl.classList.toggle('is-active', Boolean(hit));
-      });
-
       const activeIds = new Set();
+      const activeZones = new Set();
+
       if (targetId) {
         activeIds.add(targetId);
-        overlaySvg.querySelectorAll('.power-spy-arc.is-active').forEach((arcEl) => {
-          activeIds.add(arcEl.dataset.spyChar);
-          activeIds.add(arcEl.dataset.fromCamp);
-          activeIds.add(arcEl.dataset.toCamp);
-        });
+        const targetEls = stageEl.querySelectorAll(`[data-node-id="${CSS.escape(targetId)}"]`);
 
-        const targetEl = stageEl.querySelector(`[data-node-id="${CSS.escape(targetId)}"]`);
-        if (targetEl) {
-          const parentCamp = targetEl.closest('.power-camp-card');
-          const parentCampMain = parentCamp?.querySelector('.power-camp-main[data-node-id]');
-          const parentFacHead = targetEl.closest('.power-fac-box')?.querySelector('.power-fac-head[data-node-id]');
-          if (parentCampMain?.dataset?.nodeId) activeIds.add(parentCampMain.dataset.nodeId);
-          if (parentFacHead?.dataset?.nodeId) activeIds.add(parentFacHead.dataset.nodeId);
+        targetEls.forEach((targetEl) => {
+          const parentCard = targetEl.closest('.power-camp-card');
+          const parentZoneId = parentCard?.dataset?.campCard || targetEl.dataset?.campZone || '';
+          if (parentZoneId) {
+            activeZones.add(parentZoneId);
+            activeIds.add(parentZoneId);
+          }
 
-          if (targetEl.classList.contains('power-camp-main') && parentCamp) {
-            parentCamp.querySelectorAll('[data-node-id]').forEach((childEl) => {
-              if (childEl.dataset.nodeId) activeIds.add(childEl.dataset.nodeId);
-            });
-          } else if (targetEl.classList.contains('power-fac-head')) {
-            targetEl
-              .closest('.power-fac-box')
-              ?.querySelectorAll('[data-node-id]')
-              .forEach((childEl) => {
+          if (targetEl.classList.contains('power-char-row')) {
+            const parentFacHead = targetEl.closest('.power-fac-box')?.querySelector('.power-fac-head[data-node-id]');
+            if (parentFacHead?.dataset?.nodeId) activeIds.add(parentFacHead.dataset.nodeId);
+            const actCamp = targetEl.dataset.actualCamp;
+            if (actCamp) {
+              activeIds.add(actCamp);
+              activeZones.add(actCamp);
+            }
+          } else if (targetEl.dataset.nodeType === 'camp') {
+            activeZones.add(targetId);
+            if (parentCard) {
+              parentCard.querySelectorAll('[data-node-id]').forEach((childEl) => {
                 if (childEl.dataset.nodeId) activeIds.add(childEl.dataset.nodeId);
               });
+              parentCard.querySelectorAll('.power-char-row[data-actual-camp]').forEach((rowEl) => {
+                const dest = rowEl.dataset.actualCamp;
+                if (dest) {
+                  activeIds.add(dest);
+                  activeZones.add(dest);
+                }
+              });
+            }
+            // 所有实属该阵营的潜伏暗桩及其所在宿主阵营同步共鸣
+            stageEl.querySelectorAll(`.power-char-row[data-actual-camp="${CSS.escape(targetId)}"]`).forEach((spyRow) => {
+              if (spyRow.dataset.nodeId) activeIds.add(spyRow.dataset.nodeId);
+              if (spyRow.dataset.campZone) {
+                activeZones.add(spyRow.dataset.campZone);
+                activeIds.add(spyRow.dataset.campZone);
+              }
+              const hostFacHead = spyRow.closest('.power-fac-box')?.querySelector('.power-fac-head[data-node-id]');
+              if (hostFacHead?.dataset?.nodeId) activeIds.add(hostFacHead.dataset.nodeId);
+            });
+          } else if (targetEl.classList.contains('power-fac-head')) {
+            const facBox = targetEl.closest('.power-fac-box');
+            facBox?.querySelectorAll('[data-node-id]').forEach((childEl) => {
+              if (childEl.dataset.nodeId) activeIds.add(childEl.dataset.nodeId);
+            });
+            facBox?.querySelectorAll('.power-char-row[data-actual-camp]').forEach((rowEl) => {
+              const dest = rowEl.dataset.actualCamp;
+              if (dest) {
+                activeIds.add(dest);
+                activeZones.add(dest);
+              }
+            });
           }
-        }
+        });
       }
 
       stageEl.classList.toggle('has-highlight', Boolean(targetId));
@@ -1528,26 +1613,13 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
         const id = el.dataset.nodeId;
         el.classList.toggle('is-highlighted', Boolean(targetId && activeIds.has(id)));
       });
+      stageEl.querySelectorAll('.power-camp-card').forEach((cardEl) => {
+        const zid = cardEl.dataset.campCard;
+        cardEl.classList.toggle('is-zone-highlighted', Boolean(targetId && activeZones.has(zid)));
+      });
     };
 
-    if (stageEl && overlaySvg && powerModel) {
-      const rafId = window.requestAnimationFrame(() => {
-        if (controller.signal.aborted) return;
-        drawPowerOverlayLinks(stageEl, overlaySvg, powerModel, rt);
-        applyPowerHighlight(null);
-      });
-      controller.signal.addEventListener('abort', () => window.cancelAnimationFrame(rafId));
-
-      if (typeof ResizeObserver === 'function') {
-        const ro = new ResizeObserver(() => {
-          if (controller.signal.aborted) return;
-          drawPowerOverlayLinks(stageEl, overlaySvg, powerModel, rt);
-          applyPowerHighlight(null);
-        });
-        ro.observe(stageEl);
-        controller.signal.addEventListener('abort', () => ro.disconnect());
-      }
-    }
+    applyPowerHighlight(null);
 
     container.querySelectorAll('#power-board-stage [data-node-id]').forEach((el) => {
       const nid = el.dataset.nodeId;
@@ -1570,7 +1642,11 @@ function bindGraphEvents({ container, rt, cardIndex, sceneNodeIds, powerModel, r
     });
 
     stageEl?.addEventListener('click', (e) => {
-      if (e.target === stageEl || e.target.classList.contains('power-camp-grid')) {
+      if (
+        e.target === stageEl ||
+        e.target.classList.contains('power-masonry') ||
+        e.target.classList.contains('power-masonry-col')
+      ) {
         if (rt.focusId) {
           rt._lastNodeClick = null;
           rt.focusId = null;

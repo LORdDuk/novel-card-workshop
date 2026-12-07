@@ -242,7 +242,7 @@ export function mountAutoSyncPanel({
         <button type="button" class="btn btn-sm" id="btn-autosync-reset">${
           defaultPrefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS
             ? '恢复默认（开启 · 修改后立即保存）'
-            : '恢复默认（开启 · 30 秒）'
+            : `恢复默认（开启 · ${escapeHtml(formatSyncInterval(defaultPrefs.intervalSeconds))}）`
         }</button>
       </div>
       <div>
@@ -325,7 +325,7 @@ export function mountAutoSyncPanel({
         { ...defaultPrefs },
         defaultPrefs.intervalSeconds === IMMEDIATE_SYNC_SECONDS
           ? '已恢复默认策略（开启 · 修改后立即保存）'
-          : '已恢复默认自动同步策略（开启 · 每 30 秒）'
+          : `已恢复默认自动同步策略（开启 · 每 ${formatSyncInterval(defaultPrefs.intervalSeconds)}）`
       );
     });
 

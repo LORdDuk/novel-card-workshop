@@ -20,7 +20,7 @@ export const AUTO_SYNC_PRESETS = [
 
 export const DEFAULT_AUTO_SYNC_PREFS = {
   enabled: true,
-  intervalSeconds: 30
+  intervalSeconds: 1800
 };
 
 export function getDefaultAutoSyncPrefs(workspaceStorage = 'none') {
@@ -77,7 +77,7 @@ export function parseCustomSyncInterval(rawValue, unit = 's') {
 export function splitIntervalToUnit(seconds) {
   const raw = Number(seconds);
   if (raw === IMMEDIATE_SYNC_SECONDS) {
-    return { value: 30, unit: 's' };
+    return { value: 30, unit: 'm' };
   }
   const safe = normalizeAutoSyncPrefs({ intervalSeconds: seconds }).intervalSeconds;
   if (safe >= 3600 && safe % 3600 === 0) {

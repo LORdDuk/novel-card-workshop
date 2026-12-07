@@ -43,9 +43,10 @@ describe('auto-sync preferences & interval validation', () => {
         ['1h', 3600]
       ]
     );
-    assert.deepEqual(DEFAULT_AUTO_SYNC_PREFS, { enabled: true, intervalSeconds: 30 });
+    assert.deepEqual(DEFAULT_AUTO_SYNC_PREFS, { enabled: true, intervalSeconds: 1800 });
     assert.deepEqual(getDefaultAutoSyncPrefs('local-file'), { enabled: true, intervalSeconds: 0 });
-    assert.deepEqual(getDefaultAutoSyncPrefs('cloudflare-d1'), { enabled: true, intervalSeconds: 30 });
+    assert.deepEqual(getDefaultAutoSyncPrefs('cloudflare-d1'), { enabled: true, intervalSeconds: 1800 });
+    assert.deepEqual(getDefaultAutoSyncPrefs('cloudflare-kv'), { enabled: true, intervalSeconds: 1800 });
   });
 
   it('validates custom numeric intervals across s/m/h and rejects out-of-range input', () => {
@@ -64,20 +65,23 @@ describe('auto-sync preferences & interval validation', () => {
   });
 
   it('splits seconds into natural units and formats human labels', () => {
-    assert.deepEqual(splitIntervalToUnit(0), { value: 30, unit: 's' });
+    assert.deepEqual(splitIntervalToUnit(0), { value: 30, unit: 'm' });
     assert.deepEqual(splitIntervalToUnit(30), { value: 30, unit: 's' });
+    assert.deepEqual(splitIntervalToUnit(1800), { value: 30, unit: 'm' });
     assert.deepEqual(splitIntervalToUnit(300), { value: 5, unit: 'm' });
     assert.deepEqual(splitIntervalToUnit(3600), { value: 1, unit: 'h' });
     assert.deepEqual(splitIntervalToUnit(90), { value: 90, unit: 's' });
 
     assert.equal(formatSyncInterval(0), '修改后立即');
     assert.equal(formatSyncInterval(30), '30 秒');
+    assert.equal(formatSyncInterval(1800), '30 分钟');
     assert.equal(formatSyncInterval(300), '5 分钟');
     assert.equal(formatSyncInterval(3600), '1 小时');
     assert.equal(formatSyncInterval(90), '1 分钟 30 秒');
 
     assert.equal(formatSyncIntervalShort(0), '实时');
     assert.equal(formatSyncIntervalShort(30), '30s');
+    assert.equal(formatSyncIntervalShort(1800), '30min');
     assert.equal(formatSyncIntervalShort(300), '5min');
     assert.equal(formatSyncIntervalShort(3600), '1h');
     assert.equal(formatSyncIntervalShort(90), '1m30s');
