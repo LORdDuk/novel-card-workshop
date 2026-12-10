@@ -362,4 +362,28 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.toolbar-secondary\.is-open\s*\{/);
     assert.match(css, /\.beat-spine-rail\s*\{/);
   });
+
+  it('ships v2.6.0 Agent integration UI tab, endpoints card, token controls & sw precache', () => {
+    const accountJs = readText('public/js/components/account-modal.js');
+    assert.match(accountJs, /data-acct-tab="agent"/);
+    assert.match(accountJs, /mountAgentPanel\(/);
+    assert.match(accountJs, /if \(state\.tab !== 'notion'\) return;/);
+
+    const agentPanelJs = readText('public/js/components/agent-panel.js');
+    assert.match(agentPanelJs, /id="agent-create-form"/);
+    assert.match(agentPanelJs, /id="agent-new-project"/);
+    assert.match(agentPanelJs, /id="agent-new-scope"/);
+    assert.match(agentPanelJs, /id="agent-new-private"/);
+    assert.match(agentPanelJs, /data-agent-change-scope=/);
+    assert.match(agentPanelJs, /data-agent-toggle-private=/);
+    assert.match(agentPanelJs, /data-agent-toggle-enabled=/);
+
+    const swJs = readText('public/sw.js');
+    assert.match(swJs, /'\.\/js\/components\/agent-panel\.js'/);
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.agent-endpoint-card/);
+    assert.match(css, /\.agent-secret-reveal/);
+    assert.match(css, /\.agent-token-card/);
+  });
 });

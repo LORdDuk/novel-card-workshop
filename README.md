@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-96%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="96 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-102%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="102 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/Release-v2.5.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.5.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.6.0"><img src="https://img.shields.io/badge/Release-v2.6.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.6.0" /></a>
 </p>
 
 <p>
@@ -112,6 +112,11 @@
 - **零隐私泄露的离线外壳**：[`public/sw.js`](./public/sw.js) 仅对同源静态页面与前端代码实施 **Network-First（联网优先拉新，离线自动兜底）**，严格绕过并永不缓存任何 `/api/*` 与私有媒体；断网时仍可翻看本机缓存卡片并速记草稿，联网自动续传。
 - **移动端搜索与悬浮速记抽屉**：窄屏顶栏内置一键搜索按钮，右下角常驻朱砂纸墨悬浮 **「速记」** 按钮（桌面端按 `Alt + N` 或访问 `?quick=1` 直达），支持 7 类卡片胶囊切换、避讳词柔和预警、「保存并继续记」连记与一键跳转编辑详情。
 
+### 5. 项目级 AI Agent 连接（远程 MCP + 语义级 REST API + Stdio）
+
+- **部署自适应双协议接入**：无需额外服务，在「**设置 → 账户与集成 → Agent 接口**」按当前部署域名直接生成项目级 `cw_ag_*` 令牌；既可接入 **Antigravity / Claude / Cursor / OpenClaw** 等原生远程 **MCP**（`POST /api/mcp`），也可导入 `OpenAPI 3.1` 到 **Dify / Coze / n8n / 脚本**调用语义化 REST API（`/api/agent/v1/*`），或运行 `node scripts/mcp-stdio.mjs` 作为本地 stdio 桥接。
+- **项目隔离与动态权限开关**：令牌可绑定单个小说项目（严禁跨书访问）或全部书目；支持在线切换 **仅只读 / 允许读写卡片** 与 **允许读取私有剧透笔记（`privateScale`）** 开关，随时停用或吊销。
+
 ---
 
 ## 外观与设置
@@ -122,7 +127,7 @@
 | :--- | :--- |
 | **词典与规则** | 维护当前书目名称（自动包裹单一 `《》`）、界域/卷次/世界线词典与避用词提醒清单 |
 | **外观与字体** | 支持「全局通用」与「仅当前书目」独立换肤：**9 款 WCAG AA 对比度达标配色**（生宣朱砂 / 羊皮旧卷 / 豆沙护眼 / 霜雪青灰 / 蔷薇晨雾 / 炭墨夜读 / 暮林深翠 / 极夜深蓝 / 暮色松烟）、**5 种纯 CSS 底纹**、**6 套写作字体**（Google 基础字体与扩展字体均采用非阻塞按需异步加载）与 **3 档字号** |
-| **账户与集成** | 页面内修改访问口令（`PBKDF2-SHA256` 单向哈希 + 一键生成 20 位强口令），或直连 Notion Integration Token 与 7 个数据库（`AES-256-GCM` 加密保存，支持逐库实时测试连接） |
+| **账户与集成** | 管理 **Agent 接口**（按项目签发 `cw_ag_*` Bearer Token，一键复制 MCP / REST / Stdio 与 OpenAPI 规范，自由切换只读/读写与私有笔记开关）、修改访问口令（`PBKDF2-SHA256` 单向哈希 + 一键生成 20 位强口令），或直连 Notion Integration Token 与 7 个数据库（`AES-256-GCM` 加密保存） |
 | **自动同步** | 随时开关自动保存/同步；提供 **修改后立即保存（实时）**、`30s`、`1min`、`5min`、`15min`、`30min`、`1h` 预设与 **5 秒 – 24 小时手动自定义间隔**；本地与 Docker 部署默认自动开启「修改后立即保存」，Cloudflare 云端默认 **`30min`**（减少免费额度请求消耗，D1 用户可按需切为更短或实时） |
 | **版本与更新** | 自动对比 GitHub Releases 并在侧栏「设置」旁提示新版本；显示 PWA 独立应用安装入口与离线外壳缓存清理；支持**本地 / Docker 备份 → 拉取 → 全套测试校验 → 失败自动回滚 → 平滑重启**与定时自动更新开关，以及加密保存 **Cloudflare Deploy Hook** 手动触发云端重建（或配合 `node scripts/cf-deploy.mjs` 实现 Cloudflare Workers Builds 自动拉取部署） |
 
@@ -140,7 +145,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.5.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.6.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -162,7 +167,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 16 个套件、96 项断言）
+# 等价于 node --test test/*.test.mjs（共 17 个套件、102 项断言）
 ```
 
 ---

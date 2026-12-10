@@ -137,3 +137,18 @@ docker compose up -d
    - 在同一个 **Settings → Builds** 页面新增一条 **Deploy Hook**，将生成的 URL（仅允许 `https://api.cloudflare.com/...`）粘贴进工坊「**设置 → 版本与更新**」，由工坊用 `AES-256-GCM` 加密保存后，随时点击 **「立即触发 Cloudflare 更新」** 即可远程通知 CF 重拉构建。
 
 > 注：Vercel / Netlify 无服务器函数默认不含 `WORKSHOP_KV` 绑定，因此推荐直接在环境变量配置 Notion 或优先选用 **Cloudflare Workers / Pages + KV** 或 **Docker Compose**。
+
+---
+
+## 六、连接 AI Agent（远程 MCP / REST API / Stdio）
+
+自 **`v2.6.0`** 起，卡片工坊在任意支持持久化的部署形态（本机 `node server.mjs`、Docker Compose、Cloudflare Workers / Pages + KV/D1）下内置开箱即用的 Agent 接口，**项目部署在哪里，Agent 就连接对应的域名与存储**：
+
+- **远程 MCP（Streamable HTTP）**：`<你的部署域名>/api/mcp`（支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`）
+- **语义化 REST API**：`<你的部署域名>/api/agent/v1/*`（附带 `<你的部署域名>/api/agent/v1/openapi.json`）
+- **本地 Stdio MCP 桥接**：`node scripts/mcp-stdio.mjs --url <你的部署域名>/api/mcp --token cw_ag_...`
+
+### 签发与权限控制
+1. 打开网页端左下角「**设置 → 账户与集成 → Agent 接口**」。
+2. 选择绑定 **单一小说项目**（默认锁定当前活跃书目，Agent 无法越权读取或修改其他书目）或 **全部书目**，并按需设定 **仅只读 / 允许读写卡片** 与 **允许读取私有笔记** 开关。
+3. 生成后的 `cw_ag_*` 令牌明文仅显示一次，服务端仅存加盐 `SHA-256` 哈希；可随时在列表卡片内即时切换权限或吊销。

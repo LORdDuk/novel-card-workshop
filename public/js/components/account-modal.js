@@ -1,5 +1,6 @@
 import { CARD_TYPES } from '../core/schema.js';
 import { escapeHtml } from '../utils/dom.js';
+import { mountAgentPanel } from './agent-panel.js';
 import { closeModal, setupModalShell } from './sync-modal.js';
 
 const NOTION_DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
@@ -71,6 +72,11 @@ export function mountAccountPanel({
   canPersist = false,
   passwordSource = 'none',
   notionSource = 'none',
+  projects = [],
+  activeProjectId = 'proj_default',
+  demoMode = false,
+  cloudWorkspace = false,
+  workspaceStorage = 'none',
   apiFetch,
   onNotionUpdated,
   onPasswordUpdated,
@@ -79,7 +85,7 @@ export function mountAccountPanel({
 
   const cached = cachedNotionStatus;
   const state = {
-    tab: initialTab === 'password' ? 'password' : 'notion',
+    tab: initialTab === 'password' ? 'password' : initialTab === 'agent' ? 'agent' : 'notion',
     loadingNotion: !cached,
     canPersist: cached ? Boolean(cached.canPersist) : canPersist,
     authRequired,
@@ -364,8 +370,42 @@ export function mountAccountPanel({
     `;
   };
 
+  const bindSharedTabSwitch = () => {
+    bodyEl.querySelectorAll('[data-acct-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.acctTab;
+        if (!nextTab || nextTab === state.tab) return;
+        state.tab = nextTab;
+        renderModal();
+      });
+    });
+  };
+
   const renderModal = () => {
     if (typeof isActive === 'function' && !isActive()) return;
+    if (state.tab === 'agent') {
+      mountAgentPanel({
+        bodyEl,
+        footEl,
+        closeModal: closeFn,
+        isActive: () => (typeof isActive === 'function' ? isActive() : true) && state.tab === 'agent',
+        onSwitchTab: (nextTab) => {
+          if (!nextTab || nextTab === state.tab) return;
+          state.tab = nextTab;
+          renderModal();
+        },
+        projects,
+        activeProjectId,
+        demoMode,
+        cloudWorkspace,
+        workspaceStorage,
+        canPersist: state.canPersist,
+        apiFetch,
+        showToast
+      });
+      return;
+    }
+
     const prevScroll = bodyEl.scrollTop;
 
     const tabsHtml = `
@@ -377,6 +417,13 @@ export function mountAccountPanel({
           aria-selected="${state.tab === 'notion' ? 'true' : 'false'}"
           data-acct-tab="notion"
         >连接 Notion</button>
+        <button
+          type="button"
+          class="segmented-btn"
+          role="tab"
+          aria-selected="false"
+          data-acct-tab="agent"
+        >Agent 接口</button>
         <button
           type="button"
           class="segmented-btn"
@@ -579,14 +626,7 @@ export function mountAccountPanel({
   };
 
   const bindEvents = () => {
-    bodyEl.querySelectorAll('[data-acct-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const nextTab = btn.dataset.acctTab;
-        if (!nextTab || nextTab === state.tab) return;
-        state.tab = nextTab;
-        renderModal();
-      });
-    });
+    bindSharedTabSwitch();
 
     document.getElementById('acct-btn-close')?.addEventListener('click', closeFn);
 
@@ -686,6 +726,7 @@ export function mountAccountPanel({
         state.draftDatabases = { ...(nextNotion.databases || {}) };
       }
     }
+    if (state.tab !== 'notion') return;
     const activeEl = document.activeElement;
     const focusedId = activeEl && bodyEl.contains(activeEl) ? activeEl.id : '';
     renderModal();

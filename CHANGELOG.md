@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.6.0 — 项目级 Agent 接口：远程 MCP + 语义级 REST API + Stdio 桥接（2026-12-10）
+- **双协议 AI Agent 接入（[agent-auth.mjs](./lib/agent-auth.mjs)、[agent-service.mjs](./lib/agent-service.mjs)、[mcp-handler.mjs](./lib/mcp-handler.mjs)、[router.mjs](./lib/router.mjs)、[mcp-stdio.mjs](./scripts/mcp-stdio.mjs)）**：
+  - 原生实现零依赖 **远程 MCP Server（Streamable HTTP `POST /api/mcp`）** 与 **语义级 REST API（`/api/agent/v1/*` + 动态 `openapi.json`）**，并附带 `scripts/mcp-stdio.mjs` 本地 stdio 转发脚本；部署在本地 Node、Docker 或 Cloudflare Workers 均直接随域名可用。
+  - 共用 9 项核心能力：`list_projects`、`get_schema`、`search_cards`、`get_card`（自动带出正反向关联）、`get_plot_timeline`、`get_diagnostics`、`check_taboo`、以及受权限开关控制的 `create_card` 与 `update_card`（支持 `appendBody` 增量追加与 `revision` 乐观锁合并）。
+- **项目级隔离、细粒度开关与 Bearers 独立限流**：
+  - 在「设置 → 账户与集成 → Agent 接口」可签发与管理多枚 `cw_ag_*` Bearer Token（仅落盘随机盐 + `SHA-256` 单向哈希，明文仅展示一次），默认绑定至当前活跃小说项目，禁止跨项目访问（`403`）。
+  - 支持随时在线切换 **启用/停用**、**仅只读 / 允许读写卡片**（只读模式自动对 MCP 隐藏写入工具）、**是否允许读取私有剧透笔记（`privateScale`）**，以及即时吊销。
+  - `/api/mcp` 与 `/api/agent/v1/*` 严格仅认可 Bearer Token（拒绝浏览器 Cookie 回退），支持跨域 CORS 预检并独立限流（15 分钟 20 次失败锁定）。
+- **设置面板一站式集成与全链路测试（[agent-panel.js](./public/js/components/agent-panel.js)、[account-modal.js](./public/js/components/account-modal.js)、[agent-api.test.mjs](./test/agent-api.test.mjs)）**：
+  - 根据当前部署域名动态展示接入地址、一键复制/下载 OpenAPI 3.1 规范及三套客户端配置片段（MCP JSON / `curl` / stdio 桥接），并补齐本地 HTTP Server 与 Cloudflare Worker 端到端单测。
+
 ## v2.5.0 — 纸墨微质感、案头便签、紧凑名录、秘档封缄、排章时间脊线与移动端首屏减负（2026-12-07）
 - **纸墨微质感与全站细节统一（[workshop.css](./public/styles/workshop.css)、[index.html](./public/index.html)、[dom.js](./public/js/utils/dom.js)）**：
   - 浅色卡片新增 `1px` 顶光高光、贴底接触阴影与悬浮墨晕扩散圈（去除机械 `translateY` 弹跳）；纸张底纹叠加单层台灯柔和暖色径向光晕（零混合模式与移动端固定背景开销）。

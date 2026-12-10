@@ -22,6 +22,7 @@ const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
 
 const MAX_AUTH_BODY_BYTES = 64 * 1024;
 const MAX_MEDIA_BODY_BYTES = 6 * 1024 * 1024;
+const MAX_AGENT_BODY_BYTES = 1 * 1024 * 1024;
 const MAX_API_BODY_BYTES = 20 * 1024 * 1024;
 
 export function resolveServerPaths(env = {}) {
@@ -128,6 +129,7 @@ function createLocalJsonStore(filePath, { kind, fileMode } = {}) {
 function resolveMaxBodyBytes(pathname, method = 'GET') {
   if (pathname.startsWith('/api/auth/')) return MAX_AUTH_BODY_BYTES;
   if (pathname === '/api/media' && String(method).toUpperCase() === 'POST') return MAX_MEDIA_BODY_BYTES;
+  if (pathname === '/api/mcp' || pathname.startsWith('/api/agent/')) return MAX_AGENT_BODY_BYTES;
   return MAX_API_BODY_BYTES;
 }
 
