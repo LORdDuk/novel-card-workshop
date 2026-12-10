@@ -763,8 +763,8 @@ summary,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 38px;
-  padding: 6px 10px;
+  min-height: 46px;
+  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--surface) 76%, var(--sidebar-bg));
@@ -798,10 +798,11 @@ summary,
 }
 
 .sidebar-section-left {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
+  flex: 1;
 }
 
 .sidebar-section-icon {
@@ -810,11 +811,32 @@ summary,
   opacity: 0.92;
 }
 
+.sidebar-section-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.sidebar-section-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .sidebar-section-title {
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.25;
   color: var(--ink);
   letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .section-active-dot {
@@ -833,17 +855,19 @@ summary,
 .sidebar-section-right {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   flex-shrink: 0;
 }
 
 .sidebar-section-meta {
+  display: block;
+  max-width: 100%;
   font-size: 11.5px;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--ink-muted);
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--nav-active) 72%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar-section-chevron {

@@ -56,6 +56,9 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.doesNotMatch(css, /\.switcher-caret/);
     assert.match(css, /\.sidebar\s+\.brand-seal\.is-logo/);
     assert.match(css, /\.sidebar-section-toggle/);
+    assert.match(css, /\.sidebar-section-copy/);
+    assert.match(css, /\.sidebar-section-heading/);
+    assert.match(css, /\.sidebar-section-title[\s\S]*?white-space:\s*nowrap/);
     assert.match(css, /\.sidebar-section-toggle\.has-active\s+\.section-active-dot/);
     assert.match(css, /\.sidebar-collapse\.is-open/);
     assert.match(css, /\.project-card-switch-area/);
@@ -421,9 +424,12 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /登场卷章/);
 
     const swJs = readText('public/sw.js');
-    assert.match(swJs, /CACHE_VERSION = '2\.7\.1'/);
+    assert.match(swJs, /CACHE_VERSION = '2\.7\.2'/);
     assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
     assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
+
+    assert.match(html, /class="sidebar-section-copy"/);
+    assert.match(html, /class="sidebar-section-heading"/);
 
     const css = readText('public/styles/workshop.css');
     assert.match(css, /\.splot-level-tag\.is-part/);

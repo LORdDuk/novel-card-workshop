@@ -987,10 +987,11 @@ function syncSidebarSectionsUI({
   const plotSummaryEl = document.getElementById('sidebar-plot-summary');
   if (plotSummaryEl) {
     const stats = outlineStats || getOutlineStats(appState.outline);
-    if (stats.chapterCount > 0) plotSummaryEl.textContent = `${stats.chapterCount} 章`;
-    else if (stats.volumeCount > 0) plotSummaryEl.textContent = `${stats.volumeCount} 卷`;
-    else if (stats.partCount > 0) plotSummaryEl.textContent = `${stats.partCount} 部`;
-    else plotSummaryEl.textContent = '部·卷·章';
+    if (stats.partCount > 0 || stats.volumeCount > 0 || stats.chapterCount > 0) {
+      plotSummaryEl.textContent = `${stats.partCount}部 · ${stats.volumeCount}卷 · ${stats.chapterCount}章`;
+    } else {
+      plotSummaryEl.textContent = '部 · 卷 · 章';
+    }
   }
 }
 
