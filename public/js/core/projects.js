@@ -3,6 +3,7 @@
  */
 
 import { GLOBAL_APPEARANCE_KEY, LEGACY_THEME_KEY, projectAppearanceKey } from './appearance.js';
+import { createEmptyOutline, hasOutlineContent, normalizeOutline } from './outline.js';
 import { CARD_TYPES, createEmptySnapshot } from './schema.js';
 import { cloneCardsMap, cloneValue } from './store.js';
 
@@ -13,6 +14,7 @@ export const CLOUD_SYNC_META_KEY = 'ha_workshop_cloud_meta_v1';
 
 const PROJ_CARDS_PREFIX = 'ha_workshop_proj_cards_';
 const PROJ_DICT_PREFIX = 'ha_workshop_proj_dict_';
+const PROJ_OUTLINE_PREFIX = 'ha_workshop_proj_outline_';
 const PROJ_APPEARANCE_PREFIX = 'ha_workshop_proj_appearance_';
 
 const LEGACY_DRAFT_KEY = 'ha_workshop_real_draft_v2';
@@ -25,6 +27,10 @@ export function projectCardsKey(id) {
 
 export function projectDictKey(id) {
   return `${PROJ_DICT_PREFIX}${id}`;
+}
+
+export function projectOutlineKey(id) {
+  return `${PROJ_OUTLINE_PREFIX}${id}`;
 }
 
 function resolveStorage(storage) {
@@ -201,9 +207,11 @@ export function loadProjectData(project, fallbackSnapshot = null, storage) {
   const proj = project || { id: DEFAULT_PROJECT_ID, title: '《未命名新作》', source: 'primary' };
   const rawCards = parseJsonSafe(safeGet(storage, projectCardsKey(proj.id)));
   const rawDict = parseJsonSafe(safeGet(storage, projectDictKey(proj.id)));
+  const rawOutline = parseJsonSafe(safeGet(storage, projectOutlineKey(proj.id)));
 
   const hasCardsOverlay = Boolean(rawCards && typeof rawCards === 'object' && !Array.isArray(rawCards));
   const hasDictOverlay = Boolean(rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict));
+  const hasOutlineOverlay = Boolean(rawOutline && typeof rawOutline === 'object' && Array.isArray(rawOutline.parts));
 
   let cards;
   if (hasCardsOverlay) {
@@ -223,17 +231,43 @@ export function loadProjectData(project, fallbackSnapshot = null, storage) {
     dictionary = normalizeDictionary();
   }
 
+  let outline;
+  if (hasOutlineOverlay) {
+    outline = normalizeOutline(rawOutline);
+  } else if (proj.source === 'primary' && fallbackSnapshot?.outline) {
+    outline = normalizeOutline(fallbackSnapshot.outline);
+  } else {
+    outline = createEmptyOutline();
+  }
+
   return {
     cards,
     dictionary,
-    hasLocalOverlay: hasCardsOverlay || hasDictOverlay
+    outline,
+    hasLocalOverlay: hasCardsOverlay || hasDictOverlay || hasOutlineOverlay
   };
 }
 
-export function saveProjectData(projectId, cards, dictionary, storage) {
+export function saveProjectData(projectId, cards, dictionary, storageOrOutline, outlineOrStorage) {
   if (!projectId) return;
+  const looksLikeOutline = (val) =>
+    Boolean(val && typeof val === 'object' && !Array.isArray(val) && Array.isArray(val.parts));
+
+  let storage;
+  let outline;
+  if (looksLikeOutline(storageOrOutline)) {
+    outline = storageOrOutline;
+    storage = outlineOrStorage;
+  } else {
+    storage = storageOrOutline;
+    outline = looksLikeOutline(outlineOrStorage) ? outlineOrStorage : undefined;
+  }
+
   safeSet(storage, projectCardsKey(projectId), JSON.stringify(cloneCardsMap(cards || {})));
   safeSet(storage, projectDictKey(projectId), JSON.stringify(normalizeDictionary(dictionary || {})));
+  if (outline !== undefined) {
+    safeSet(storage, projectOutlineKey(projectId), JSON.stringify(normalizeOutline(outline)));
+  }
 
   const projects = loadProjects(storage);
   const idx = projects.findIndex((p) => p.id === projectId);
@@ -247,6 +281,7 @@ export function clearProjectOverlay(projectId, storage) {
   if (!projectId) return;
   safeRemove(storage, projectCardsKey(projectId));
   safeRemove(storage, projectDictKey(projectId));
+  safeRemove(storage, projectOutlineKey(projectId));
   safeRemove(storage, projectAppearanceKey(projectId));
 }
 
@@ -272,6 +307,7 @@ export function createProject({ title, seal = '', subtitle = '', coverMediaId = 
   const empty = createEmptySnapshot(formattedTitle);
   safeSet(storage, projectCardsKey(id), JSON.stringify(cloneCardsMap(empty.cards)));
   safeSet(storage, projectDictKey(id), JSON.stringify(normalizeDictionary(empty.dictionary)));
+  safeSet(storage, projectOutlineKey(id), JSON.stringify(createEmptyOutline()));
 
   const projects = loadProjects(storage);
   projects.push(entry);
@@ -335,7 +371,7 @@ export function getProjectStats(project, fallbackSnapshot = null, storage) {
   return { totalCards, charCount, facCount, beatCount, openClueCount };
 }
 
-export function buildProjectExportBundle(project, cards, dictionary) {
+export function buildProjectExportBundle(project, cards, dictionary, outline = null) {
   return {
     format: 'ha-card-workshop-project',
     version: 2,
@@ -347,6 +383,7 @@ export function buildProjectExportBundle(project, cards, dictionary) {
       coverMediaId: project?.coverMediaId || ''
     },
     dictionary: normalizeDictionary(dictionary),
+    outline: normalizeOutline(outline),
     cards: cloneCardsMap(cards || {})
   };
 }
@@ -387,10 +424,11 @@ export function importProjectFromBundle(rawJson, storage) {
 
   const cards = cloneCardsMap(bundle.cards);
   const dictionary = normalizeDictionary(bundle.dictionary || {});
+  const outline = normalizeOutline(bundle.outline || null);
   const totalCards = CARD_TYPES.reduce((sum, t) => sum + (cards[t.key]?.length || 0), 0);
 
   const project = createProject({ title, seal, subtitle, coverMediaId }, storage);
-  saveProjectData(project.id, cloneValue(cards), dictionary, storage);
+  saveProjectData(project.id, cloneValue(cards), dictionary, storage, outline);
 
   return { project, totalCards };
 }
@@ -441,9 +479,11 @@ export function exportFullWorkspace(
   for (const proj of projects) {
     const rawCards = parseJsonSafe(safeGet(storage, projectCardsKey(proj.id)));
     const rawDict = parseJsonSafe(safeGet(storage, projectDictKey(proj.id)));
+    const rawOutline = parseJsonSafe(safeGet(storage, projectOutlineKey(proj.id)));
     const hasOverlay = Boolean(
       (rawCards && typeof rawCards === 'object' && !Array.isArray(rawCards)) ||
-        (rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict))
+        (rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict)) ||
+        (rawOutline && typeof rawOutline === 'object' && Array.isArray(rawOutline.parts))
     );
 
     if (liveNotionMode && proj.source === 'primary' && !hasOverlay) {
@@ -453,7 +493,8 @@ export function exportFullWorkspace(
       const loaded = loadProjectData(proj, fallback, storage);
       projectData[proj.id] = {
         cards: loaded.cards,
-        dictionary: loaded.dictionary
+        dictionary: loaded.dictionary,
+        outline: loaded.outline
       };
     }
 
@@ -509,7 +550,8 @@ export function hasMeaningfulLocalWorkspace(storage) {
       (dict.realms?.length || 0) > 0 ||
       (dict.volumes?.length || 0) > 0 ||
       (dict.worldTracks?.length || 0) > 0 ||
-      (dict.tabooWords?.length || 0) > 0
+      (dict.tabooWords?.length || 0) > 0 ||
+      hasOutlineContent(loaded.outline)
     ) {
       return true;
     }
@@ -547,7 +589,7 @@ export function hydrateFullWorkspace(workspaceDoc, storage) {
     for (let i = 0; i < s.length; i += 1) {
       const k = s.key(i);
       if (!k) continue;
-      for (const prefix of [PROJ_CARDS_PREFIX, PROJ_DICT_PREFIX, PROJ_APPEARANCE_PREFIX]) {
+      for (const prefix of [PROJ_CARDS_PREFIX, PROJ_DICT_PREFIX, PROJ_OUTLINE_PREFIX, PROJ_APPEARANCE_PREFIX]) {
         if (k.startsWith(prefix)) {
           const projId = k.slice(prefix.length);
           if (!incomingIds.has(projId)) staleKeys.push(k);
@@ -569,9 +611,11 @@ export function hydrateFullWorkspace(workspaceDoc, storage) {
     if (entry === null) {
       safeRemove(storage, projectCardsKey(proj.id));
       safeRemove(storage, projectDictKey(proj.id));
+      safeRemove(storage, projectOutlineKey(proj.id));
     } else if (entry && typeof entry === 'object') {
       safeSet(storage, projectCardsKey(proj.id), JSON.stringify(cloneCardsMap(entry.cards || {})));
       safeSet(storage, projectDictKey(proj.id), JSON.stringify(normalizeDictionary(entry.dictionary || {})));
+      safeSet(storage, projectOutlineKey(proj.id), JSON.stringify(normalizeOutline(entry.outline || null)));
     }
   }
 

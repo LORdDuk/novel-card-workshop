@@ -4,6 +4,15 @@ import {
   getCardType
 } from './core/schema.js';
 import {
+  createEmptyOutline,
+  findOutlineNode,
+  pruneOutlineCardRefs,
+  pullBeatIntoChapter,
+  seedOutlineFromBeats,
+  syncChapterToBeat,
+  updateOutlineNode
+} from './core/outline.js';
+import {
   buildSyncPatch,
   cloneCardsMap,
   cloneValue,
@@ -63,6 +72,7 @@ import { renderOverviewView } from './views/overview.js';
 import { renderProjectsHubView } from './views/projects-hub.js';
 import { renderBeatBoardView } from './views/beat-board.js';
 import { renderFactionMatrixView } from './views/faction-matrix.js';
+import { renderPlotStudioView } from './views/plot-studio.js';
 import { renderRelationGraphView } from './views/relation-graph.js';
 import { renderRadarView } from './views/radar.js';
 import { renderCardDetailView } from './views/card-detail.js';
@@ -156,6 +166,26 @@ function showToast(message, optionsOrIsError = false) {
 
 const MAX_UNDO_HISTORY = 15;
 
+function createDefaultPlotUi() {
+  return {
+    selectedChapterId: '',
+    activeSceneId: '',
+    peekCard: null,
+    treeFilter: '',
+    poolDeck: 'all',
+    poolQuery: '',
+    poolOnlyUnslotted: false,
+    showWrap: false,
+    scenePickerId: null,
+    leftDrawerOpen: false,
+    rightDrawerOpen: false,
+    inlineAdd: null,
+    editingNode: null
+  };
+}
+
+let quietOutlineSaveTimer = null;
+
 const appState = {
   liveNotionMode: false,
   offlineBoot: false,
@@ -200,6 +230,8 @@ const appState = {
   baseSnapshot: createEmptySnapshot(),
   cards: createEmptySnapshot().cards,
   dictionary: createEmptySnapshot().dictionary,
+  outline: createEmptyOutline(),
+  plotUi: createDefaultPlotUi(),
   demoBaseSnapshot: null,
   filters: {
     query: '',
@@ -620,6 +652,8 @@ async function pullCloudWorkspaceFromServer({ silent = false } = {}) {
   const loaded = loadProjectData(activeProj, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.outline = loaded.outline || createEmptyOutline();
+  appState.plotUi = createDefaultPlotUi();
   appState.selectedCard = null;
   appState.graphRuntime = null;
   appState.beatTraceClueId = null;
@@ -648,12 +682,21 @@ function getActiveProjectTitle() {
 
 function persistRealDraftIfNeeded() {
   if (appState.demoMode) return;
-  saveProjectData(appState.activeProjectId, appState.cards, appState.dictionary);
+  saveProjectData(appState.activeProjectId, appState.cards, appState.dictionary, undefined, appState.outline);
   const refreshed = loadProjects();
   if (refreshed.length > 0) {
     appState.projects = refreshed;
   }
   scheduleCloudWorkspaceSave();
+}
+
+function scheduleQuietOutlinePersist() {
+  if (appState.demoMode) return;
+  if (quietOutlineSaveTimer) clearTimeout(quietOutlineSaveTimer);
+  quietOutlineSaveTimer = setTimeout(() => {
+    quietOutlineSaveTimer = null;
+    persistRealDraftIfNeeded();
+  }, 360);
 }
 
 function syncBrowserUrl() {
@@ -750,6 +793,8 @@ function switchProject(projectId, targetView = 'overview') {
   const loaded = loadProjectData(target, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.outline = loaded.outline || createEmptyOutline();
+  appState.plotUi = createDefaultPlotUi();
   appState.recentCards = loadRecentCards(target.id);
 
   syncBrowserUrl();
@@ -851,16 +896,19 @@ function exportProjectBackup(projectId) {
   if (!proj) return;
   let cards;
   let dictionary;
+  let outline;
   if (!appState.demoMode && appState.activeProjectId === proj.id) {
     cards = appState.cards;
     dictionary = appState.dictionary;
+    outline = appState.outline;
   } else {
     const fallback = proj.source === 'primary' ? appState.baseSnapshot : null;
     const loaded = loadProjectData(proj, fallback);
     cards = loaded.cards;
     dictionary = loaded.dictionary;
+    outline = loaded.outline;
   }
-  const bundle = buildProjectExportBundle(proj, cards, dictionary);
+  const bundle = buildProjectExportBundle(proj, cards, dictionary, outline);
   const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1322,19 +1370,107 @@ function renderWorkspace() {
     deleteCard: (typeKey, cardId) => {
       pushUndoSnapshot(`删除卡片`);
       const { nextCards, removedCard, clearedRefs } = deleteCardWithCascade(appState.cards, typeKey, cardId);
+      const outlinePrune = pruneOutlineCardRefs(appState.outline, typeKey, cardId);
       appState.cards = nextCards;
+      appState.outline = outlinePrune.nextOutline;
+      if (appState.plotUi?.peekCard?.cardId === cardId) appState.plotUi.peekCard = null;
       appState.graphRuntime?.positions?.delete?.(cardId);
       if (appState.graphRuntime?.focusId === cardId) appState.graphRuntime.focusId = null;
       if (appState.graphRuntime?.egoId === cardId) appState.graphRuntime.egoId = null;
       persistRealDraftIfNeeded();
       appState.selectedCard = null;
       const title = removedCard?.title || '卡片';
-      const refHint = clearedRefs.length > 0 ? `（已解除 ${clearedRefs.length} 处关联）` : '';
+      const refParts = [];
+      if (clearedRefs.length > 0) refParts.push(`${clearedRefs.length} 处卡片关联`);
+      if (outlinePrune.removedCount > 0) refParts.push(`${outlinePrune.removedCount} 处卷章引用`);
+      const refHint = refParts.length > 0 ? `（已解除 ${refParts.join('、')}）` : '';
       showToast(`已移除「${title}」${refHint}`, {
         actionLabel: '撤销',
         durationMs: 8000,
         onAction: () => performUndo()
       });
+      renderWorkspace();
+    },
+    rerenderCurrentView: () => {
+      renderWorkspace();
+    },
+    openPlotChapter: (chapterId) => {
+      appState.selectedCard = null;
+      appState.activeView = 'plot';
+      appState.plotUi = {
+        ...createDefaultPlotUi(),
+        selectedChapterId: String(chapterId || '')
+      };
+      renderWorkspace();
+      document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
+    },
+    saveOutlineQuiet: () => {
+      scheduleQuietOutlinePersist();
+    },
+    updateOutline: (nextOutline, opts = {}) => {
+      if (opts.undoLabel) pushUndoSnapshot(opts.undoLabel);
+      appState.outline = nextOutline;
+      persistRealDraftIfNeeded();
+      if (opts.toast) {
+        if (opts.allowUndoToast) {
+          showToast(opts.toast, {
+            actionLabel: '撤销',
+            durationMs: 8000,
+            onAction: () => performUndo()
+          });
+        } else {
+          showToast(opts.toast);
+        }
+      }
+      renderWorkspace();
+    },
+    seedOutlineFromCurrentBeats: () => {
+      pushUndoSnapshot('从节拍生成卷章目录');
+      const seeded = seedOutlineFromBeats(appState.cards, appState.dictionary);
+      appState.outline = seeded;
+      appState.plotUi = createDefaultPlotUi();
+      persistRealDraftIfNeeded();
+      const chCount = seeded.parts.reduce(
+        (sum, p) => sum + p.volumes.reduce((vs, v) => vs + v.chapters.length, 0),
+        0
+      );
+      showToast(`已按分卷与节拍生成「${chCount}」章初始目录`, {
+        actionLabel: '撤销',
+        durationMs: 8000,
+        onAction: () => performUndo()
+      });
+      renderWorkspace();
+    },
+    syncChapterWithBeat: (chapterId, volumeTitle) => {
+      const found = findOutlineNode(appState.outline, 'chapter', chapterId);
+      if (!found?.chapter) return;
+      pushUndoSnapshot('同步章节到排章板');
+      const syncRes = syncChapterToBeat(found.chapter, volumeTitle, appState.cards, appState.dictionary);
+      appState.cards = syncRes.nextCards;
+      appState.dictionary = syncRes.nextDictionary;
+      const linked = updateOutlineNode(appState.outline, 'chapter', chapterId, {
+        linkedBeatId: syncRes.beatId
+      });
+      appState.outline = linked.nextOutline;
+      persistRealDraftIfNeeded();
+      showToast(syncRes.created ? '已在排章板新建对应节拍卡并绑定' : '已将本章卡槽与剧情同步至关联节拍卡');
+      renderWorkspace();
+    },
+    pullBeatForChapter: (chapterId) => {
+      const found = findOutlineNode(appState.outline, 'chapter', chapterId);
+      if (!found?.chapter?.linkedBeatId) return;
+      const beat = (appState.cards.beat || []).find((b) => b.id === found.chapter.linkedBeatId);
+      if (!beat) {
+        showToast('未找到关联的节拍卡，可能已被删除', true);
+        return;
+      }
+      pushUndoSnapshot('从节拍卡拉取设定');
+      const updatedChapter = pullBeatIntoChapter(found.chapter, beat, appState.cards.clue || []);
+      const cloned = cloneValue(appState.outline);
+      cloned.parts[found.partIndex].volumes[found.volumeIndex].chapters[found.chapterIndex] = updatedChapter;
+      appState.outline = cloned;
+      persistRealDraftIfNeeded();
+      showToast('已从关联节拍卡同步最新剧情与人物/地点/伏笔卡槽');
       renderWorkspace();
     },
     reorderBeat: (sourceId, targetId) => {
@@ -1368,6 +1504,9 @@ function renderWorkspace() {
       break;
     case 'overview':
       renderOverviewView(container, appState, actions);
+      break;
+    case 'plot':
+      renderPlotStudioView(container, appState, actions);
       break;
     case 'beats':
       renderBeatBoardView(container, appState, actions);
@@ -1407,6 +1546,8 @@ function toggleDemoMode(forceState = null) {
     appState.demoBaseSnapshot = demo;
     appState.cards = cloneCardsMap(demo.cards);
     appState.dictionary = cloneValue(demo.dictionary);
+    appState.outline = cloneValue(demo.outline || createEmptyOutline());
+    appState.plotUi = createDefaultPlotUi();
     appState.recentCards = [];
     if (appState.activeView === 'projects') appState.activeView = 'overview';
     syncBrowserUrl();
@@ -1418,6 +1559,8 @@ function toggleDemoMode(forceState = null) {
     const loaded = loadProjectData(proj, fallback);
     appState.cards = loaded.cards;
     appState.dictionary = loaded.dictionary;
+    appState.outline = loaded.outline || createEmptyOutline();
+    appState.plotUi = createDefaultPlotUi();
     appState.recentCards = loadRecentCards(proj?.id || appState.activeProjectId);
     syncBrowserUrl();
     applyActiveAppearance();
@@ -1648,7 +1791,7 @@ function openSyncDialog() {
       appState.selectedCard = null;
       if (!appState.demoMode && activeProj) {
         if (isLocalProj || (appState.cloudWorkspace && !appState.liveNotionMode)) {
-          saveProjectData(activeProj.id, appState.cards, appState.dictionary);
+          saveProjectData(activeProj.id, appState.cards, appState.dictionary, undefined, appState.outline);
         } else {
           clearProjectOverlay(activeProj.id);
         }
@@ -1696,6 +1839,7 @@ function pushUndoSnapshot(label) {
     demoMode: appState.demoMode,
     cards: cloneCardsMap(appState.cards),
     dictionary: cloneValue(appState.dictionary),
+    outline: cloneValue(appState.outline),
     activeView: appState.activeView,
     activeDeck: appState.activeDeck,
     selectedCard: appState.selectedCard ? cloneValue(appState.selectedCard) : null
@@ -1712,6 +1856,7 @@ function performUndo() {
     if (!appState.demoMode && snap.projectId !== appState.activeProjectId) continue;
     appState.cards = cloneCardsMap(snap.cards);
     appState.dictionary = cloneValue(snap.dictionary);
+    if (snap.outline) appState.outline = cloneValue(snap.outline);
     appState.activeView = snap.activeView || appState.activeView;
     appState.activeDeck = snap.activeDeck || appState.activeDeck;
     appState.selectedCard = snap.selectedCard ? cloneValue(snap.selectedCard) : null;
@@ -1831,6 +1976,8 @@ function reloadFromOtherTabStorage() {
   const loaded = loadProjectData(activeProj, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.outline = loaded.outline || createEmptyOutline();
+  appState.plotUi = createDefaultPlotUi();
   appState.selectedCard = null;
   appState.graphRuntime = null;
   appState.beatTraceClueId = null;
@@ -2243,6 +2390,8 @@ async function initWorkspace({ offline = false } = {}) {
   const loaded = loadProjectData(activeProj, fallback);
   appState.cards = loaded.cards;
   appState.dictionary = loaded.dictionary;
+  appState.outline = loaded.outline || createEmptyOutline();
+  appState.plotUi = createDefaultPlotUi();
   appState.recentCards = loadRecentCards(appState.activeProjectId);
 
   if (params.get('view') === 'projects') {

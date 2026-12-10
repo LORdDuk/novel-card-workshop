@@ -144,8 +144,8 @@ docker compose up -d
 
 自 **`v2.6.0`** 起，卡片工坊在任意支持持久化的部署形态（本机 `node server.mjs`、Docker Compose、Cloudflare Workers / Pages + KV/D1）下内置开箱即用的 Agent 接口，**项目部署在哪里，Agent 就连接对应的域名与存储**：
 
-- **远程 MCP（Streamable HTTP）**：`<你的部署域名>/api/mcp`（支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`）
-- **语义化 REST API**：`<你的部署域名>/api/agent/v1/*`（附带 `<你的部署域名>/api/agent/v1/openapi.json`）
+- **远程 MCP（Streamable HTTP）**：`<你的部署域名>/api/mcp`（支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`；共 14 个工具，覆盖卡片检索/增改与部/卷/章剧情编排）
+- **语义化 REST API**：`<你的部署域名>/api/agent/v1/*`（含 `/cards`、`/outline`、`/chapters/:id` 及 `<你的部署域名>/api/agent/v1/openapi.json`）
 - **本地 Stdio MCP 桥接**：`node scripts/mcp-stdio.mjs --url <你的部署域名>/api/mcp --token cw_ag_...`
 
 ### 签发与权限控制

@@ -1,3 +1,4 @@
+import { findChapterByBeatId } from '../core/outline.js';
 import {
   ICONS,
   buildCardIndex,
@@ -28,11 +29,12 @@ function getBeatSpineState(beat) {
   return { key: 'outline', label: raw || '仅大纲节拍' };
 }
 
-function renderBeatRow(beat, index, total, cardIndex, clues, draggable, traceClueId = null) {
+function renderBeatRow(beat, index, total, cardIndex, clues, draggable, traceClueId = null, outline = null) {
   const { planted, payoff } = getBeatClues(clues, beat.id);
   const charsHtml = renderRelationLinks(cardIndex, beat.charIds, 'char');
   const locsHtml = renderRelationLinks(cardIndex, beat.locIds, 'loc');
   const spineState = getBeatSpineState(beat);
+  const linkedChapter = outline ? findChapterByBeatId(outline, beat.id) : null;
   const hasTraceMatch = Boolean(
     traceClueId &&
       (planted.some((c) => c.id === traceClueId) || payoff.some((c) => c.id === traceClueId))
@@ -84,6 +86,11 @@ function renderBeatRow(beat, index, total, cardIndex, clues, draggable, traceClu
               ${escapeHtml(beat.title || '(未命名节拍)')}
             </button>
             ${renderMaturityIndicator(beat.maturity)}
+            ${
+              linkedChapter?.chapter
+                ? `<button type="button" class="inline-link beat-chapter-pill" data-open-plot-chapter="${escapeHtml(linkedChapter.chapter.id)}" title="跳至「卷章剧情台」对应章节">📖 ${escapeHtml(linkedChapter.volume.title)} · 第${escapeHtml(linkedChapter.chapter.number)}章</button>`
+                : ''
+            }
           </div>
           ${controlsHtml}
         </div>
@@ -208,7 +215,7 @@ export function renderBeatBoardView(container, state, actions) {
             <span class="page-count">${items.length} 张</span>
           </div>
           <div class="beat-list is-spine-timeline">
-            ${items.map((b, idx) => renderBeatRow(b, idx, items.length, cardIndex, clues, true, traceClueId)).join('')}
+            ${items.map((b, idx) => renderBeatRow(b, idx, items.length, cardIndex, clues, true, traceClueId, state.outline)).join('')}
           </div>
         </section>
       `
@@ -233,7 +240,7 @@ export function renderBeatBoardView(container, state, actions) {
               <span class="page-count">${ordered.length} 个时间锚点</span>
             </div>
             <div class="beat-list is-spine-timeline">
-              ${ordered.map((b, idx) => renderBeatRow(b, idx, ordered.length, cardIndex, clues, false, traceClueId)).join('')}
+              ${ordered.map((b, idx) => renderBeatRow(b, idx, ordered.length, cardIndex, clues, false, traceClueId, state.outline)).join('')}
             </div>
           </section>
         `;
@@ -312,6 +319,9 @@ function bindCommonEvents(container, actions) {
   });
   container.querySelectorAll('[data-open-id]').forEach((btn) => {
     btn.addEventListener('click', () => actions.openCard(btn.dataset.openType, btn.dataset.openId));
+  });
+  container.querySelectorAll('[data-open-plot-chapter]').forEach((btn) => {
+    btn.addEventListener('click', () => actions.openPlotChapter?.(btn.dataset.openPlotChapter));
   });
   container.querySelectorAll('[data-clue-trace]').forEach((btn) => {
     btn.addEventListener('click', () => {

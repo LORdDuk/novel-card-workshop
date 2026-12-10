@@ -11,9 +11,9 @@
 <p>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-3E3A35?style=flat-square&labelColor=F1EEE8" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/Dependencies-0%20packages-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Tests-102%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="102 Tests Passing" />
+  <img src="https://img.shields.io/badge/Tests-110%20passing-2F7D57?style=flat-square&labelColor=F1EEE8" alt="110 Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-5F5A53?style=flat-square&labelColor=F1EEE8" alt="MIT License" /></a>
-  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.6.0"><img src="https://img.shields.io/badge/Release-v2.6.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.6.0" /></a>
+  <a href="https://github.com/LORdDuk/novel-card-workshop/releases/tag/v2.7.0"><img src="https://img.shields.io/badge/Release-v2.7.0-9C3F2B?style=flat-square&labelColor=F1EEE8" alt="Release v2.7.0" /></a>
 </p>
 
 <p>
@@ -145,7 +145,7 @@
 git clone https://github.com/LORdDuk/novel-card-workshop.git
 cd novel-card-workshop
 
-# 或从 Releases 下载解压 novel-card-workshop-v2.6.0.zip 后进入目录
+# 或从 Releases 下载解压 novel-card-workshop-v2.7.0.zip 后进入目录
 node server.mjs
 ```
 
@@ -167,7 +167,7 @@ docker compose up -d
 
 ```bash
 npm test
-# 等价于 node --test test/*.test.mjs（共 17 个套件、102 项断言）
+# 等价于 node --test test/*.test.mjs（共 18 个套件、110 项断言）
 ```
 
 ---

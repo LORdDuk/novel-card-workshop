@@ -461,6 +461,144 @@ export function createDemoSnapshot() {
           body: ''
         }
       ]
+    },
+    outline: {
+      version: 1,
+      parts: [
+        {
+          id: 'demo_part_1',
+          title: '第一部 · 灰港雾钟',
+          summary: '围绕初代潮汐铜铃与灯塔司封锁线展开的开篇卷架构。',
+          collapsed: false,
+          volumes: [
+            {
+              id: 'demo_vol_1',
+              title: '第一卷·雾钟声',
+              summary: '建立灰港日常规则，埋设双面暗桩周沉与旧历残页悬念。',
+              collapsed: false,
+              chapters: [
+                {
+                  id: 'demo_chap_1',
+                  number: 1,
+                  title: '子夜旧钟表行与潮湿残页',
+                  status: '已落正文',
+                  summary: '林汐在维修旧铜铃时无意触动残页显字，结识三号塔巡夜队长周沉。',
+                  goalConflictOutcome: '林汐修表糊口却因残留铜锈引来灯塔司巡查 → 周沉表面盘问实则借机掩护 → 两人互留暗语各自带着疑惑收场。',
+                  hook: '半小时后白纸彻底碳化前，最后显出一行与兄长笔迹相同的年月日。',
+                  infoGapShift: '林汐只知道白婆婆是远亲掌柜，不知她是镜渊斡旋会联络官；周沉认出铜铃来历却按兵不动。',
+                  linkedBeatId: 'demo_beat_1',
+                  cardSlots: [
+                    { id: 'demo_slot_1', typeKey: 'char', cardId: 'demo_char_1', roleNote: '主角开场视角，执铃触发旧历残页', clueAction: '' },
+                    { id: 'demo_slot_2', typeKey: 'char', cardId: 'demo_char_2', roleNote: '表面严厉巡夜盘查，暗中放水传递灯塔换防时刻', clueAction: '' },
+                    { id: 'demo_slot_3', typeKey: 'loc', cardId: 'demo_loc_1', roleNote: '灰港大雾夜封堤规则压迫氛围', clueAction: '' },
+                    { id: 'demo_slot_4', typeKey: 'rule', cardId: 'demo_rule_3', roleNote: '首次展示「海风显字、半小时碳化」代价', clueAction: '' },
+                    { id: 'demo_slot_5', typeKey: 'clue', cardId: 'demo_clue_1', roleNote: '铜铃归属疑问在本章首次埋下', clueAction: 'plant' }
+                  ],
+                  scenes: [
+                    {
+                      id: 'demo_scn_1',
+                      title: '场一 · 钟表柜台前的水痕显影',
+                      locationId: 'demo_loc_1',
+                      cardRefs: [
+                        { typeKey: 'char', cardId: 'demo_char_1' },
+                        { typeKey: 'rule', cardId: 'demo_rule_3' },
+                        { typeKey: 'clue', cardId: 'demo_clue_1' }
+                      ],
+                      plot: '窗缝漏进咸湿海风，垫在零件盘下的旧历白纸突然浮出水痕墨迹。林汐正对照兄长旧信核对字迹，巷口响起灯塔司皮靴声。',
+                      turn: '距离半小时纸张碳化只剩三分钟，门栓却被周沉敲响。'
+                    },
+                    {
+                      id: 'demo_scn_2',
+                      title: '场二 · 假盘查与错位掩护',
+                      locationId: 'demo_loc_1',
+                      cardRefs: [
+                        { typeKey: 'char', cardId: 'demo_char_1' },
+                        { typeKey: 'char', cardId: 'demo_char_2' }
+                      ],
+                      plot: '周沉借口核对铜牌进入铺内，目光扫过柜台铜铃却没有上报，反而把巡夜路线图故意忘在门口伞桶里。',
+                      turn: '纸页碳化成灰的瞬间，林汐看清了兄长签名的年份。'
+                    }
+                  ],
+                  updatedAt: '2026-12-03T00:00:00.000Z'
+                },
+                {
+                  id: 'demo_chap_2',
+                  number: 2,
+                  title: '档案馆暗窗与百年笔迹',
+                  status: '细纲就绪',
+                  summary: '林汐借还伞赴旧历档案馆核对档案，被白婆婆引向镜渊夹层边缘。',
+                  goalConflictOutcome: '欲查百年前航海录 → 档案遭灯塔司提前加密封存 → 白婆婆暗中放开地下室夹门。',
+                  hook: '名册页角记录的「无名记录者」生理特征与林汐完全吻合。',
+                  infoGapShift: '读者确认白婆婆在暗中引导局势，林汐仍被蒙在鼓里。',
+                  linkedBeatId: 'demo_beat_2',
+                  cardSlots: [
+                    { id: 'demo_slot_6', typeKey: 'char', cardId: 'demo_char_1', roleNote: '主动追查兄长年份', clueAction: '' },
+                    { id: 'demo_slot_7', typeKey: 'char', cardId: 'demo_char_3', roleNote: '装聋引路，投喂《旧历残页》真相一角', clueAction: '' },
+                    { id: 'demo_slot_8', typeKey: 'loc', cardId: 'demo_loc_3', roleNote: '地下室连通夹层边缘', clueAction: '' },
+                    { id: 'demo_slot_9', typeKey: 'clue', cardId: 'demo_clue_2', roleNote: '百年笔迹闭环悬念于此埋设', clueAction: 'plant' }
+                  ],
+                  scenes: [
+                    {
+                      id: 'demo_scn_3',
+                      title: '场一 · 阁楼茶水间的试探',
+                      locationId: 'demo_loc_3',
+                      cardRefs: [
+                        { typeKey: 'char', cardId: 'demo_char_1' },
+                        { typeKey: 'char', cardId: 'demo_char_3' },
+                        { typeKey: 'clue', cardId: 'demo_clue_2' }
+                      ],
+                      plot: '白婆婆佯装耳背把冷茶泼到废籍堆上，恰好激发出那页被封存的百年名册。',
+                      turn: '顾寒舟亲信的传令马车突然停在档案馆门外。'
+                    }
+                  ],
+                  updatedAt: '2026-12-03T00:00:00.000Z'
+                }
+              ]
+            },
+            {
+              id: 'demo_vol_2',
+              title: '第二卷·潮底',
+              summary: '冷焰灯塔燃料危机爆发，周沉倒戈与灯塔司正面冲突。',
+              collapsed: false,
+              chapters: [
+                {
+                  id: 'demo_chap_3',
+                  number: 3,
+                  title: '三号塔冷焰换芯风波',
+                  status: '排卡中',
+                  summary: '顾寒舟下令强制征调「冷焰新芯」，周沉面临暴露身份的生死抉择。',
+                  goalConflictOutcome: '想拖延征召救出妹妹 → 顾寒舟突袭查验三号塔密室 → 周沉被迫撕下徽章启动备用引信。',
+                  hook: '石棉裹布下的暗影已经逼近外堤。',
+                  infoGapShift: '顾寒舟发现塔司内部确有暗桩，但误以为是商盟所为。',
+                  linkedBeatId: 'demo_beat_4',
+                  cardSlots: [
+                    { id: 'demo_slot_10', typeKey: 'char', cardId: 'demo_char_2', roleNote: '核心倒戈压力测试场', clueAction: '' },
+                    { id: 'demo_slot_11', typeKey: 'char', cardId: 'demo_char_4', roleNote: '副司长高压督战，揭示石棉裹布伏笔', clueAction: '' },
+                    { id: 'demo_slot_12', typeKey: 'loc', cardId: 'demo_loc_2', roleNote: '三号塔禁闭室主舞台', clueAction: '' },
+                    { id: 'demo_slot_13', typeKey: 'rule', cardId: 'demo_rule_2', roleNote: '冷焰灯塔雾蚀消耗战规则兑现', clueAction: '' },
+                    { id: 'demo_slot_14', typeKey: 'clue', cardId: 'demo_clue_4', roleNote: '顾寒舟旧伤真相初露端倪', clueAction: 'hint' }
+                  ],
+                  scenes: [
+                    {
+                      id: 'demo_scn_4',
+                      title: '场一 · 塔顶灯室对峙',
+                      locationId: 'demo_loc_2',
+                      cardRefs: [
+                        { typeKey: 'char', cardId: 'demo_char_2' },
+                        { typeKey: 'char', cardId: 'demo_char_4' },
+                        { typeKey: 'rule', cardId: 'demo_rule_2' }
+                      ],
+                      plot: '灯塔冷焰火舌剧烈摇晃，顾寒舟当众拆开密令封蜡点名林汐，周沉右手按在警报铜阀上进退两难。',
+                      turn: '浓雾漫过二层窗台，雾蚀铃声骤然失真。'
+                    }
+                  ],
+                  updatedAt: '2026-12-03T00:00:00.000Z'
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   };
 }

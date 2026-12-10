@@ -386,4 +386,33 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.agent-secret-reveal/);
     assert.match(css, /\.agent-token-card/);
   });
+
+  it('ships v2.7.0 Plot & Chapter Studio sidebar entry, view module, cross-links & sw precache', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="sidebar-views-summary">5 项</);
+    assert.match(html, /data-view="plot">卷章剧情台</);
+
+    const plotJs = readText('public/js/views/plot-studio.js');
+    assert.match(plotJs, /renderPlotStudioView/);
+    assert.match(plotJs, /data-chapter-dropzone/);
+    assert.match(plotJs, /data-plot-sync-beat/);
+    assert.match(plotJs, /data-plot-seed-beats/);
+
+    const beatJs = readText('public/js/views/beat-board.js');
+    assert.match(beatJs, /findChapterByBeatId/);
+    assert.match(beatJs, /data-open-plot-chapter/);
+
+    const detailJs = readText('public/js/views/card-detail.js');
+    assert.match(detailJs, /findChaptersForCard/);
+    assert.match(detailJs, /登场卷章/);
+
+    const swJs = readText('public/sw.js');
+    assert.match(swJs, /CACHE_VERSION = '2\.7\.0'/);
+    assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
+    assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.plot-studio-grid/);
+    assert.match(css, /\.plot-peek-drawer/);
+  });
 });

@@ -708,4 +708,206 @@ describe('agent tokens, project isolation, privacy guard, REST API & MCP protoco
     assert.equal(workerRes.status, 401);
     assert.equal(workerRes.headers.get('access-control-allow-origin'), '*');
   });
+
+  it('exposes project-isolated Part/Volume/Chapter outline & chapter plot over MCP and REST with privacy guard', async () => {
+    const { env, opts, cookie } = await seedTestContext();
+
+    // 1. Issue a read-only token (allowPrivate=false) for proj_alpha and a read_write token for proj_alpha
+    const mintRead = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/integrations/agent/tokens', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            label: '卷章只读',
+            projectId: 'proj_alpha',
+            scope: 'read',
+            allowPrivate: false
+          })
+        }),
+        env,
+        opts
+      )
+    ).json();
+
+    const mintWrite = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/integrations/agent/tokens', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({
+            label: '卷章读写',
+            projectId: 'proj_alpha',
+            scope: 'read_write',
+            allowPrivate: false
+          })
+        }),
+        env,
+        opts
+      )
+    ).json();
+
+    const readTok = mintRead.token;
+    const writeTok = mintWrite.token;
+
+    // Read-only token must block POST /outline/nodes & PATCH /chapters/* and hide write tools in MCP
+    const blockedNode = await handleApiRequest(
+      new Request('https://novel.example.com/api/agent/v1/outline/nodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readTok}` },
+        body: JSON.stringify({ kind: 'part', title: '未授权新建部' })
+      }),
+      env,
+      opts
+    );
+    assert.equal(blockedNode.status, 403);
+
+    const readToolsList = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/mcp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readTok}` },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+        }),
+        env,
+        opts
+      )
+    ).json();
+    const readToolNames = readToolsList.result.tools.map((t) => t.name);
+    assert.ok(readToolNames.includes('get_outline'));
+    assert.ok(readToolNames.includes('get_chapter'));
+    assert.equal(readToolNames.includes('update_chapter_plot'), false);
+
+    // 2. Write token creates Part -> Volume -> Chapter via REST & MCP
+    const partRes = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/agent/v1/outline/nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${writeTok}` },
+          body: JSON.stringify({ kind: 'part', title: '第一部·海雾' })
+        }),
+        env,
+        opts
+      )
+    ).json();
+    assert.equal(partRes.created, true);
+
+    const volRes = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/agent/v1/outline/nodes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${writeTok}` },
+          body: JSON.stringify({ kind: 'volume', parentId: partRes.node.id, title: '第一卷·暗潮' })
+        }),
+        env,
+        opts
+      )
+    ).json();
+    assert.equal(volRes.created, true);
+
+    const chMcpRes = await (
+      await handleApiRequest(
+        new Request('https://novel.example.com/api/mcp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${writeTok}` },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: {
+              name: 'upsert_outline_node',
+              arguments: {
+                kind: 'chapter',
+                parentId: volRes.node.id,
+                title: '雨夜闯钟楼',
+                status: '排卡中'
+              }
+            }
+          })
+        }),
+        env,
+        opts
+      )
+    ).json();
+    const chId = chMcpRes.result.structuredContent.node.id;
+
+    // 3. Patch chapter with cardSlots (char_1 has privateScale), scenes, hook, taboo word check & syncToBeat=true
+    const patchRes = await handleApiRequest(
+      new Request(`https://novel.example.com/api/agent/v1/chapters/${encodeURIComponent(chId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${writeTok}` },
+        body: JSON.stringify({
+          addSlots: [
+            { typeKey: 'char', cardId: 'char_1', roleNote: '主角强闯暗阁' },
+            { typeKey: 'clue', cardId: 'clue_1', roleNote: '本章埋下铜铃来历', clueAction: 'plant' }
+          ],
+          scenes: [
+            {
+              title: '场一 · 阁楼试探',
+              cardRefs: [{ typeKey: 'char', cardId: 'char_1' }],
+              plot: '林青梧展示战力试探机关。',
+              turn: '暗闸突然启动'
+            }
+          ],
+          hook: '钟楼深处传来第二次倒响。',
+          syncToBeat: true
+        })
+      }),
+      env,
+      opts
+    );
+    assert.equal(patchRes.status, 200);
+    const patchJson = await patchRes.json();
+    assert.equal(patchJson.beatSync.created, true);
+
+    // Creating a new card afterward must NOT wipe the outline
+    const newCardRes = await handleApiRequest(
+      new Request('https://novel.example.com/api/agent/v1/cards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${writeTok}` },
+        body: JSON.stringify({ typeKey: 'loc', fields: { title: '北堤水闸' } })
+      }),
+      env,
+      opts
+    );
+    assert.equal(newCardRes.status, 201);
+
+    // 4. GET /chapters/:id via readTok (allowPrivate=false): returns hydrated char_1 WITHOUT privateScale & detects taboo "战力"
+    const getChRes = await handleApiRequest(
+      new Request(`https://novel.example.com/api/agent/v1/chapters/${encodeURIComponent(chId)}`, {
+        headers: { Authorization: `Bearer ${readTok}` }
+      }),
+      env,
+      opts
+    );
+    assert.equal(getChRes.status, 200);
+    const getChJson = await getChRes.json();
+    assert.equal(getChJson.chapter.title, '雨夜闯钟楼');
+    assert.equal(getChJson.slottedCards[0].card.title, '林青梧');
+    assert.equal(getChJson.slottedCards[0].card.privateScale, undefined);
+    assert.equal(getChJson.tabooCheck.ok, false);
+    assert.ok(getChJson.tabooCheck.hits.some((h) => h.word === '战力'));
+    assert.equal(getChJson.linkedBeat.title, '雨夜闯钟楼');
+
+    // Cross-project isolation check
+    const crossOutline = await handleApiRequest(
+      new Request('https://novel.example.com/api/agent/v1/outline?projectId=proj_beta', {
+        headers: { Authorization: `Bearer ${readTok}` }
+      }),
+      env,
+      opts
+    );
+    assert.equal(crossOutline.status, 403);
+
+    // Delete chapter node
+    const delRes = await handleApiRequest(
+      new Request(`https://novel.example.com/api/agent/v1/outline/nodes/chapter/${encodeURIComponent(chId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${writeTok}` }
+      }),
+      env,
+      opts
+    );
+    assert.equal(delRes.status, 200);
+  });
 });

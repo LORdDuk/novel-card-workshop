@@ -2,6 +2,16 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.7.0 — 卷章剧情台（部 → 卷 → 章目录树 + 分场景剧情编排台 + Agent 卷章扩展）（2026-12-10）
+- **同构「部 → 卷 → 章」结构与多端持久化（[outline.js](./public/js/core/outline.js)、[outline.mjs](./lib/outline.mjs)、[projects.js](./public/js/core/projects.js)、[workspace-store.mjs](./lib/workspace-store.mjs)）**：
+  - 新增项目级 `outline`（`Part → Volume → Chapter → CardSlots & Scenes`），与 `cards` / `dictionary` 一同随本地 `localStorage`、整本导出导入包与 Cloudflare D1/KV 静态加密载荷无缝同步（零 D1 表迁移破坏）。
+  - 支持从现有分卷词典与节拍卡一键生成初始目录（`seedOutlineFromBeats`），及删除设定卡时同步解除卷章引用与纳入全局 `Ctrl+Z` 撤销栈。
+- **三栏式「卷章剧情台」工作台与双向联动（[plot-studio.js](./public/js/views/plot-studio.js)、[beat-board.js](./public/js/views/beat-board.js)、[card-detail.js](./public/js/views/card-detail.js)）**：
+  - 左栏「部/卷/章目录树」+ 中栏「本章出场卡槽（支持拖拽与点击入章、记录本章作用与伏笔埋/收动作、原地卡片速览抽屉、实时避讳词告警）与分场景剧情流」+ 右栏「7 类全库卡片池」，移动端（`≤ 1180px`）自动收折为双抽屉。
+  - 支持章内显式 **「同步至排章板 / 从节拍拉取」**，排章板与卡片详情页「登场卷章」可点击一键跳回剧情台对应章节。
+- **Agent 能力扩充至 14 个 MCP 工具与卷章 REST 路由（[agent-service.mjs](./lib/agent-service.mjs)、[mcp-handler.mjs](./lib/mcp-handler.mjs)、[router.mjs](./lib/router.mjs)）**：
+  - 新增 `get_outline`、`get_chapter`、`upsert_outline_node`、`update_chapter_plot`、`delete_outline_node` 及 REST `/api/agent/v1/outline`、`/api/agent/v1/chapters/:id`，继续受项目级隔离、`read`/`read_write` 与 `allowPrivate` 权限守卫控制。
+
 ## v2.6.0 — 项目级 Agent 接口：远程 MCP + 语义级 REST API + Stdio 桥接（2026-12-10）
 - **双协议 AI Agent 接入（[agent-auth.mjs](./lib/agent-auth.mjs)、[agent-service.mjs](./lib/agent-service.mjs)、[mcp-handler.mjs](./lib/mcp-handler.mjs)、[router.mjs](./lib/router.mjs)、[mcp-stdio.mjs](./scripts/mcp-stdio.mjs)）**：
   - 原生实现零依赖 **远程 MCP Server（Streamable HTTP `POST /api/mcp`）** 与 **语义级 REST API（`/api/agent/v1/*` + 动态 `openapi.json`）**，并附带 `scripts/mcp-stdio.mjs` 本地 stdio 转发脚本；部署在本地 Node、Docker 或 Cloudflare Workers 均直接随域名可用。

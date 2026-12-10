@@ -4,6 +4,7 @@ import {
   checkTabooWords,
   getCardType
 } from '../core/schema.js';
+import { findChaptersForCard } from '../core/outline.js';
 import { findReverseReferences, isDoubleAgent } from '../core/store.js';
 import {
   ICONS,
@@ -319,6 +320,34 @@ function renderReadOnlySide(typeKey, card, state, cardIndex) {
           )
           .join('');
 
+  const chapterRefs = findChaptersForCard(state.outline, typeKey, card.id);
+  const chaptersSectionHtml = `
+    <section class="side-section">
+      <h2 class="detail-section-label">登场卷章</h2>
+      <ul class="hairline-ul">
+        ${
+          chapterRefs.length === 0
+            ? '<li class="hairline-row"><span class="hairline-dd is-empty">尚未放入任何卷章</span></li>'
+            : chapterRefs
+                .map(
+                  (ref) => `
+                <li class="hairline-row">
+                  <button
+                    type="button"
+                    class="hairline-link-btn"
+                    data-open-plot-chapter="${escapeHtml(ref.chapterId)}"
+                    title="${escapeHtml(ref.roleNote || '点击直达卷章剧情台')}"
+                  >${escapeHtml(ref.volumeTitle)} · 第${escapeHtml(ref.chapterNumber)}章 ${escapeHtml(ref.chapterTitle)}</button>
+                  <span class="hairline-right-tag">${escapeHtml(ref.roleNote ? ref.roleNote.slice(0, 12) : ref.chapterStatus)}</span>
+                </li>
+              `
+                )
+                .join('')
+        }
+      </ul>
+    </section>
+  `;
+
   const hooksSectionHtml =
     typeKey === 'clue'
       ? ''
@@ -375,6 +404,7 @@ function renderReadOnlySide(typeKey, card, state, cardIndex) {
       <ul class="hairline-ul">${linksHtml}</ul>
     </section>
 
+    ${chaptersSectionHtml}
     ${hooksSectionHtml}
     ${privateSectionHtml}
   `;
@@ -751,6 +781,7 @@ export function renderCardDetailView(container, state, actions) {
   draft.coverMediaId = String(draft.coverMediaId || '').trim();
   const removedMediaIds = [];
   const reverseRefs = !editing ? findReverseReferences(state.cards, sel.typeKey, draft.id) : [];
+  const chapterRefs = !editing ? findChaptersForCard(state.outline, sel.typeKey, draft.id) : [];
 
   const subtitleParts = [];
   if (draft.alias) subtitleParts.push(draft.alias);
@@ -794,12 +825,21 @@ export function renderCardDetailView(container, state, actions) {
       </div>
     `;
 
+  const refParts = [];
+  if (reverseRefs.length > 0) {
+    refParts.push(
+      `${reverseRefs.length} 处卡片引用（${reverseRefs
+        .slice(0, 3)
+        .map((r) => `${r.cardTitle}(${r.fieldLabel})`)
+        .join('、')}${reverseRefs.length > 3 ? '…' : ''}）`
+    );
+  }
+  if (chapterRefs.length > 0) {
+    refParts.push(`${chapterRefs.length} 个登场卷章`);
+  }
   const deleteWarningText =
-    reverseRefs.length > 0
-      ? `确定移除「${draft.title || '(未命名)'}」？将自动解除以下 ${reverseRefs.length} 处关联引用：${reverseRefs
-          .slice(0, 3)
-          .map((r) => `${r.cardTitle}(${r.fieldLabel})`)
-          .join('、')}${reverseRefs.length > 3 ? '…' : ''}`
+    refParts.length > 0
+      ? `确定移除「${draft.title || '(未命名)'}」？将自动解除 ${refParts.join(' 与 ')}`
       : `确定要移除卡片「${draft.title || '(未命名)'}」吗？（删除后 8 秒内可按撤销恢复）`;
 
   const hasCover = Boolean(draft.coverMediaId);
@@ -949,6 +989,11 @@ export function renderCardDetailView(container, state, actions) {
     container.querySelectorAll('[data-open-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         actions.openCard(btn.dataset.openType, btn.dataset.openId);
+      });
+    });
+    container.querySelectorAll('[data-open-plot-chapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        actions.openPlotChapter?.(btn.dataset.openPlotChapter);
       });
     });
 
