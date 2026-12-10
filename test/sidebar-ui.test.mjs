@@ -41,7 +41,7 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
 
   it('app.js defaults sidebarSections to collapsed and removes legacy popover logic', () => {
     const appJs = readText('public/js/app.js');
-    assert.match(appJs, /sidebarSections:\s*\{\s*decks:\s*false,\s*views:\s*false\s*\}/);
+    assert.match(appJs, /sidebarSections:\s*\{\s*decks:\s*false,\s*plot:\s*false,\s*views:\s*false\s*\}/);
     assert.match(appJs, /syncSidebarSectionsUI\(/);
     assert.match(appJs, /panelEl\.inert\s*=\s*!isOpen/);
     assert.doesNotMatch(appJs, /renderProjectSwitcherPopover/);
@@ -89,7 +89,7 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     const html = readText('public/index.html');
     assert.match(
       html,
-      /id="nav-projects"[\s\S]*?<div class="sidebar-scroll" id="sidebar-scroll">[\s\S]*?id="toggle-sidebar-decks"[\s\S]*?id="toggle-sidebar-views"[\s\S]*?<\/div>\s*<div class="sidebar-foot">/
+      /id="nav-projects"[\s\S]*?<div class="sidebar-scroll" id="sidebar-scroll">[\s\S]*?id="toggle-sidebar-decks"[\s\S]*?id="toggle-sidebar-plot"[\s\S]*?id="toggle-sidebar-views"[\s\S]*?<\/div>\s*<div class="sidebar-foot">/
     );
 
     const css = readText('public/styles/workshop.css');
@@ -387,13 +387,27 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.agent-token-card/);
   });
 
-  it('ships v2.7.0 Plot & Chapter Studio sidebar entry, view module, cross-links & sw precache', () => {
+  it('ships v2.7.1 standalone Plot & Chapter Studio sidebar module with Part/Volume/Chapter hierarchy & sw precache', () => {
     const html = readText('public/index.html');
-    assert.match(html, /id="sidebar-views-summary">5 项</);
-    assert.match(html, /data-view="plot">卷章剧情台</);
+    assert.match(html, /id="sidebar-views-summary">4 项</);
+    assert.doesNotMatch(html, /data-view="plot"/);
+    assert.match(
+      html,
+      /id="toggle-sidebar-plot"[^>]*data-sidebar-section="plot"[^>]*aria-expanded="false"[^>]*aria-controls="sidebar-plot-panel"/
+    );
+    assert.match(html, /id="sidebar-plot-panel"[^>]*\binert\b/);
+    assert.match(html, /id="sidebar-plot-tree"/);
+
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /renderSidebarPlotTree\(/);
+    assert.match(appJs, /openPlotScope:/);
 
     const plotJs = readText('public/js/views/plot-studio.js');
     assert.match(plotJs, /renderPlotStudioView/);
+    assert.match(plotJs, /renderOverviewStageMarkup/);
+    assert.match(plotJs, /renderPartStageMarkup/);
+    assert.match(plotJs, /renderVolumeStageMarkup/);
+    assert.match(plotJs, /renderChapterCenterMarkup/);
     assert.match(plotJs, /data-chapter-dropzone/);
     assert.match(plotJs, /data-plot-sync-beat/);
     assert.match(plotJs, /data-plot-seed-beats/);
@@ -407,11 +421,13 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /登场卷章/);
 
     const swJs = readText('public/sw.js');
-    assert.match(swJs, /CACHE_VERSION = '2\.7\.0'/);
+    assert.match(swJs, /CACHE_VERSION = '2\.7\.1'/);
     assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
     assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
 
     const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.splot-level-tag\.is-part/);
+    assert.match(css, /\.plot-stage-wide/);
     assert.match(css, /\.plot-studio-grid/);
     assert.match(css, /\.plot-peek-drawer/);
   });

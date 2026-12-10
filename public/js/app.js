@@ -6,6 +6,7 @@ import {
 import {
   createEmptyOutline,
   findOutlineNode,
+  getOutlineStats,
   pruneOutlineCardRefs,
   pullBeatIntoChapter,
   seedOutlineFromBeats,
@@ -168,6 +169,9 @@ const MAX_UNDO_HISTORY = 15;
 
 function createDefaultPlotUi() {
   return {
+    selectedKind: 'overview',
+    selectedPartId: '',
+    selectedVolumeId: '',
     selectedChapterId: '',
     activeSceneId: '',
     peekCard: null,
@@ -223,6 +227,7 @@ const appState = {
   activeProjectId: DEFAULT_PROJECT_ID,
   sidebarSections: {
     decks: false,
+    plot: false,
     views: false
   },
   pendingMultiTabConflict: false,
@@ -311,14 +316,15 @@ appState.galleryDensity = loadGalleryDensityPref();
 function loadSidebarSectionsPrefs() {
   try {
     const raw = localStorage.getItem(SIDEBAR_SECTIONS_STORAGE_KEY);
-    if (!raw) return { decks: false, views: false };
+    if (!raw) return { decks: false, plot: false, views: false };
     const parsed = JSON.parse(raw);
     return {
       decks: Boolean(parsed?.decks),
+      plot: Boolean(parsed?.plot),
       views: Boolean(parsed?.views)
     };
   } catch {
-    return { decks: false, views: false };
+    return { decks: false, plot: false, views: false };
   }
 }
 
@@ -328,6 +334,7 @@ function saveSidebarSectionsPrefs(sections) {
       SIDEBAR_SECTIONS_STORAGE_KEY,
       JSON.stringify({
         decks: Boolean(sections?.decks),
+        plot: Boolean(sections?.plot),
         views: Boolean(sections?.views)
       })
     );
@@ -933,12 +940,23 @@ async function importProjectFromFile(file) {
   }
 }
 
-function syncSidebarSectionsUI({ hasActiveDeck = false, hasActiveView = false, totalCards = 0 } = {}) {
+function syncSidebarSectionsUI({
+  hasActiveDeck = false,
+  hasActivePlot = false,
+  hasActiveView = false,
+  totalCards = 0,
+  outlineStats = null
+} = {}) {
   const configMap = {
     decks: {
       toggleId: 'toggle-sidebar-decks',
       panelId: 'sidebar-decks-panel',
       hasActive: hasActiveDeck
+    },
+    plot: {
+      toggleId: 'toggle-sidebar-plot',
+      panelId: 'sidebar-plot-panel',
+      hasActive: hasActivePlot
     },
     views: {
       toggleId: 'toggle-sidebar-views',
@@ -965,6 +983,229 @@ function syncSidebarSectionsUI({ hasActiveDeck = false, hasActiveView = false, t
   if (decksSummaryEl) {
     decksSummaryEl.textContent = totalCards > 0 ? `${totalCards} 张` : `${SIDEBAR_DECK_ORDER.length} 类`;
   }
+
+  const plotSummaryEl = document.getElementById('sidebar-plot-summary');
+  if (plotSummaryEl) {
+    const stats = outlineStats || getOutlineStats(appState.outline);
+    if (stats.chapterCount > 0) plotSummaryEl.textContent = `${stats.chapterCount} 章`;
+    else if (stats.volumeCount > 0) plotSummaryEl.textContent = `${stats.volumeCount} 卷`;
+    else if (stats.partCount > 0) plotSummaryEl.textContent = `${stats.partCount} 部`;
+    else plotSummaryEl.textContent = '部·卷·章';
+  }
+}
+
+function renderSidebarPlotTree(outlineStats) {
+  const container = document.getElementById('sidebar-plot-tree');
+  if (!container) return;
+
+  const plotUi = appState.plotUi || createDefaultPlotUi();
+  const isPlotActive = !appState.selectedCard && appState.activeView === 'plot';
+  const parts = Array.isArray(appState.outline?.parts) ? appState.outline.parts : [];
+
+  const openScope = (kind, id = '', extra = {}) => {
+    appState.selectedCard = null;
+    appState.activeView = 'plot';
+    appState.sidebarSections.plot = true;
+    saveSidebarSectionsPrefs(appState.sidebarSections);
+    appState.plotUi = {
+      ...(appState.plotUi || createDefaultPlotUi()),
+      selectedKind: kind,
+      selectedPartId: kind === 'part' ? id : extra.partId || '',
+      selectedVolumeId: kind === 'volume' ? id : extra.volumeId || '',
+      selectedChapterId: kind === 'chapter' ? id : '',
+      activeSceneId: extra.sceneId || '',
+      peekCard: null,
+      scenePickerId: null,
+      leftDrawerOpen: false,
+      rightDrawerOpen: false
+    };
+    setMobileMenuOpen(false);
+    renderWorkspace();
+    document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
+  };
+
+  const partsMarkup =
+    parts.length === 0
+      ? `
+        <button type="button" class="splot-empty-btn" data-sidebar-plot-overview>
+          <span>+ 开始划分部 / 卷 / 章</span>
+        </button>
+      `
+      : parts
+          .map((part) => {
+            const isPartCurrent =
+              isPlotActive && plotUi.selectedKind === 'part' && plotUi.selectedPartId === part.id;
+            const volumes = Array.isArray(part.volumes) ? part.volumes : [];
+            const volumesHtml = part.collapsed
+              ? ''
+              : `
+                <div class="splot-children">
+                  ${
+                    volumes.length === 0
+                      ? '<div class="splot-empty-note">暂无分卷</div>'
+                      : volumes
+                          .map((vol) => {
+                            const isVolCurrent =
+                              isPlotActive &&
+                              plotUi.selectedKind === 'volume' &&
+                              plotUi.selectedVolumeId === vol.id;
+                            const chapters = Array.isArray(vol.chapters) ? vol.chapters : [];
+                            const chapsHtml = vol.collapsed
+                              ? ''
+                              : `
+                                <div class="splot-children">
+                                  ${
+                                    chapters.length === 0
+                                      ? '<div class="splot-empty-note">暂无章节</div>'
+                                      : chapters
+                                          .map((ch) => {
+                                            const isChapCurrent =
+                                              isPlotActive &&
+                                              plotUi.selectedKind === 'chapter' &&
+                                              plotUi.selectedChapterId === ch.id;
+                                            const slotCount = ch.cardSlots?.length || 0;
+                                            return `
+                                              <button
+                                                type="button"
+                                                class="splot-chap-btn"
+                                                data-sidebar-select-chap="${escapeHtml(ch.id)}"
+                                                ${isChapCurrent ? 'aria-current="page"' : ''}
+                                                title="第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}"
+                                              >
+                                                <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
+                                                <span class="splot-level-tag is-chap">章</span>
+                                                <span class="splot-label">第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}</span>
+                                                ${slotCount > 0 ? `<span class="nav-count tabular-nums">${slotCount}卡</span>` : ''}
+                                              </button>
+                                            `;
+                                          })
+                                          .join('')
+                                  }
+                                </div>
+                              `;
+                            return `
+                              <div class="splot-node">
+                                <div class="splot-row is-vol">
+                                  <button
+                                    type="button"
+                                    class="splot-caret-btn"
+                                    data-sidebar-toggle-vol="${escapeHtml(vol.id)}"
+                                    aria-label="${vol.collapsed ? '展开卷' : '折叠卷'}"
+                                  >${vol.collapsed ? '▸' : '▾'}</button>
+                                  <button
+                                    type="button"
+                                    class="splot-select-btn"
+                                    data-sidebar-select-vol="${escapeHtml(part.id)}:${escapeHtml(vol.id)}"
+                                    ${isVolCurrent ? 'aria-current="page"' : ''}
+                                  >
+                                    <span class="splot-level-tag is-vol">卷</span>
+                                    <span class="splot-label">${escapeHtml(vol.title)}</span>
+                                    <span class="nav-count tabular-nums">${chapters.length}</span>
+                                  </button>
+                                </div>
+                                ${chapsHtml}
+                              </div>
+                            `;
+                          })
+                          .join('')
+                  }
+                </div>
+              `;
+            return `
+              <div class="splot-node">
+                <div class="splot-row is-part">
+                  <button
+                    type="button"
+                    class="splot-caret-btn"
+                    data-sidebar-toggle-part="${escapeHtml(part.id)}"
+                    aria-label="${part.collapsed ? '展开部' : '折叠部'}"
+                  >${part.collapsed ? '▸' : '▾'}</button>
+                  <button
+                    type="button"
+                    class="splot-select-btn"
+                    data-sidebar-select-part="${escapeHtml(part.id)}"
+                    ${isPartCurrent ? 'aria-current="page"' : ''}
+                  >
+                    <span class="splot-level-tag is-part">部</span>
+                    <span class="splot-label">${escapeHtml(part.title)}</span>
+                    <span class="nav-count tabular-nums">${volumes.length}</span>
+                  </button>
+                </div>
+                ${volumesHtml}
+              </div>
+            `;
+          })
+          .join('');
+
+  container.innerHTML = `
+    <div class="splot-tree-wrap">
+      <button
+        type="button"
+        class="nav-item splot-overview-btn"
+        data-sidebar-plot-overview
+        ${isPlotActive && plotUi.selectedKind === 'overview' ? 'aria-current="page"' : ''}
+      >
+        <span>卷章总览</span>
+        <span class="nav-count tabular-nums">${outlineStats.partCount}部·${outlineStats.volumeCount}卷·${outlineStats.chapterCount}章</span>
+      </button>
+      ${partsMarkup}
+    </div>
+  `;
+
+  container.querySelectorAll('[data-sidebar-plot-overview]').forEach((btn) => {
+    btn.addEventListener('click', () => openScope('overview'));
+  });
+
+  container.querySelectorAll('[data-sidebar-select-part]').forEach((btn) => {
+    btn.addEventListener('click', () => openScope('part', btn.dataset.sidebarSelectPart));
+  });
+
+  container.querySelectorAll('[data-sidebar-select-vol]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [partId, volId] = String(btn.dataset.sidebarSelectVol || '').split(':');
+      openScope('volume', volId, { partId });
+    });
+  });
+
+  container.querySelectorAll('[data-sidebar-select-chap]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chapId = btn.dataset.sidebarSelectChap;
+      const found = findOutlineNode(appState.outline, 'chapter', chapId);
+      openScope('chapter', chapId, {
+        partId: found?.part?.id || '',
+        volumeId: found?.volume?.id || '',
+        sceneId: found?.chapter?.scenes?.[0]?.id || ''
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-sidebar-toggle-part]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const found = findOutlineNode(appState.outline, 'part', btn.dataset.sidebarTogglePart);
+      if (!found?.part) return;
+      appState.outline = updateOutlineNode(appState.outline, 'part', found.part.id, {
+        collapsed: !found.part.collapsed
+      }).nextOutline;
+      persistRealDraftIfNeeded();
+      renderSidebar();
+      if (appState.activeView === 'plot') renderWorkspace();
+    });
+  });
+
+  container.querySelectorAll('[data-sidebar-toggle-vol]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const found = findOutlineNode(appState.outline, 'volume', btn.dataset.sidebarToggleVol);
+      if (!found?.volume) return;
+      appState.outline = updateOutlineNode(appState.outline, 'volume', found.volume.id, {
+        collapsed: !found.volume.collapsed
+      }).nextOutline;
+      persistRealDraftIfNeeded();
+      renderSidebar();
+      if (appState.activeView === 'plot') renderWorkspace();
+    });
+  });
 }
 
 function renderSidebar() {
@@ -1126,12 +1367,18 @@ function renderSidebar() {
     else btn.removeAttribute('aria-current');
   });
 
+  const outlineStats = getOutlineStats(appState.outline);
+  renderSidebarPlotTree(outlineStats);
+
   const hasActiveDeck = Boolean(currentDeckHighlight);
+  const hasActivePlot = !appState.selectedCard && appState.activeView === 'plot';
   const hasActiveView = !appState.selectedCard && ['beats', 'matrix', 'graph', 'radar'].includes(appState.activeView);
   syncSidebarSectionsUI({
     hasActiveDeck,
+    hasActivePlot,
     hasActiveView,
-    totalCards: totalAcrossDecks
+    totalCards: totalAcrossDecks,
+    outlineStats
   });
 }
 
@@ -1395,11 +1642,81 @@ function renderWorkspace() {
       renderWorkspace();
     },
     openPlotChapter: (chapterId) => {
+      const found = findOutlineNode(appState.outline, 'chapter', chapterId);
+      let working = appState.outline;
+      if (found?.part?.collapsed) {
+        working = updateOutlineNode(working, 'part', found.part.id, { collapsed: false }).nextOutline;
+      }
+      if (found?.volume?.collapsed) {
+        working = updateOutlineNode(working, 'volume', found.volume.id, { collapsed: false }).nextOutline;
+      }
+      appState.outline = working;
       appState.selectedCard = null;
       appState.activeView = 'plot';
+      appState.sidebarSections.plot = true;
+      saveSidebarSectionsPrefs(appState.sidebarSections);
       appState.plotUi = {
         ...createDefaultPlotUi(),
-        selectedChapterId: String(chapterId || '')
+        selectedKind: found?.chapter ? 'chapter' : 'overview',
+        selectedPartId: found?.part?.id || '',
+        selectedVolumeId: found?.volume?.id || '',
+        selectedChapterId: found?.chapter?.id || '',
+        activeSceneId: found?.chapter?.scenes?.[0]?.id || ''
+      };
+      renderWorkspace();
+      document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
+    },
+    openPlotScope: (kind = 'overview', id = '') => {
+      let working = appState.outline;
+      let partId = '';
+      let volumeId = '';
+      let chapterId = '';
+      let sceneId = '';
+
+      if (kind === 'part' && id) {
+        const found = findOutlineNode(working, 'part', id);
+        if (found?.part) partId = found.part.id;
+      } else if (kind === 'volume' && id) {
+        const found = findOutlineNode(working, 'volume', id);
+        if (found?.volume) {
+          partId = found.part.id;
+          volumeId = found.volume.id;
+          if (found.part.collapsed) {
+            working = updateOutlineNode(working, 'part', found.part.id, { collapsed: false }).nextOutline;
+          }
+        }
+      } else if (kind === 'chapter' && id) {
+        const found = findOutlineNode(working, 'chapter', id);
+        if (found?.chapter) {
+          partId = found.part.id;
+          volumeId = found.volume.id;
+          chapterId = found.chapter.id;
+          sceneId = found.chapter.scenes?.[0]?.id || '';
+          if (found.part.collapsed) {
+            working = updateOutlineNode(working, 'part', found.part.id, { collapsed: false }).nextOutline;
+          }
+          if (found.volume.collapsed) {
+            working = updateOutlineNode(working, 'volume', found.volume.id, { collapsed: false }).nextOutline;
+          }
+        }
+      }
+
+      appState.outline = working;
+      appState.selectedCard = null;
+      appState.activeView = 'plot';
+      appState.sidebarSections.plot = true;
+      saveSidebarSectionsPrefs(appState.sidebarSections);
+      appState.plotUi = {
+        ...(appState.plotUi || createDefaultPlotUi()),
+        selectedKind: chapterId ? 'chapter' : volumeId ? 'volume' : partId ? 'part' : 'overview',
+        selectedPartId: partId,
+        selectedVolumeId: volumeId,
+        selectedChapterId: chapterId,
+        activeSceneId: sceneId,
+        peekCard: null,
+        scenePickerId: null,
+        leftDrawerOpen: false,
+        rightDrawerOpen: false
       };
       renderWorkspace();
       document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
@@ -1428,6 +1745,8 @@ function renderWorkspace() {
       pushUndoSnapshot('从节拍生成卷章目录');
       const seeded = seedOutlineFromBeats(appState.cards, appState.dictionary);
       appState.outline = seeded;
+      appState.sidebarSections.plot = true;
+      saveSidebarSectionsPrefs(appState.sidebarSections);
       appState.plotUi = createDefaultPlotUi();
       persistRealDraftIfNeeded();
       const chCount = seeded.parts.reduce(

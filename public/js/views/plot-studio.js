@@ -45,6 +45,9 @@ function getDeckShortName(typeDef) {
 function resolvePlotUi(state) {
   if (!state.plotUi || typeof state.plotUi !== 'object') {
     state.plotUi = {
+      selectedKind: 'overview',
+      selectedPartId: '',
+      selectedVolumeId: '',
       selectedChapterId: '',
       activeSceneId: '',
       peekCard: null,
@@ -60,31 +63,82 @@ function resolvePlotUi(state) {
       editingNode: null
     };
   }
+  if (!state.plotUi.selectedKind) {
+    state.plotUi.selectedKind = state.plotUi.selectedChapterId ? 'chapter' : 'overview';
+  }
   return state.plotUi;
 }
 
-function getSelectedChapterContext(outline, plotUi) {
-  let ctx = plotUi.selectedChapterId
-    ? findOutlineNode(outline, 'chapter', plotUi.selectedChapterId)
-    : null;
-  if (!ctx) {
-    const first = findFirstChapter(outline);
-    if (first) {
-      plotUi.selectedChapterId = first.chapter.id;
-      ctx = findOutlineNode(outline, 'chapter', first.chapter.id);
-    } else {
-      plotUi.selectedChapterId = '';
+function resolveScopeContext(outline, plotUi) {
+  const kind = plotUi.selectedKind || 'overview';
+
+  if (kind === 'chapter') {
+    let ctx = plotUi.selectedChapterId
+      ? findOutlineNode(outline, 'chapter', plotUi.selectedChapterId)
+      : null;
+    if (!ctx) {
+      const first = findFirstChapter(outline);
+      if (first?.chapter) {
+        ctx = findOutlineNode(outline, 'chapter', first.chapter.id);
+      }
     }
-  }
-  if (ctx?.chapter) {
-    const scenes = ctx.chapter.scenes || [];
-    if (!scenes.some((s) => s.id === plotUi.activeSceneId)) {
-      plotUi.activeSceneId = scenes[0]?.id || '';
+    if (ctx?.chapter) {
+      plotUi.selectedPartId = ctx.part.id;
+      plotUi.selectedVolumeId = ctx.volume.id;
+      plotUi.selectedChapterId = ctx.chapter.id;
+      const scenes = ctx.chapter.scenes || [];
+      if (!scenes.some((s) => s.id === plotUi.activeSceneId)) {
+        plotUi.activeSceneId = scenes[0]?.id || '';
+      }
+      return { mode: 'chapter', ...ctx };
     }
-  } else {
+    plotUi.selectedKind = 'overview';
+    plotUi.selectedChapterId = '';
     plotUi.activeSceneId = '';
   }
-  return ctx;
+
+  if (kind === 'volume') {
+    const ctx = plotUi.selectedVolumeId
+      ? findOutlineNode(outline, 'volume', plotUi.selectedVolumeId)
+      : null;
+    if (ctx?.volume) {
+      plotUi.selectedPartId = ctx.part.id;
+      plotUi.selectedVolumeId = ctx.volume.id;
+      return { mode: 'volume', ...ctx };
+    }
+    plotUi.selectedKind = 'overview';
+    plotUi.selectedVolumeId = '';
+  }
+
+  if (kind === 'part') {
+    const ctx = plotUi.selectedPartId
+      ? findOutlineNode(outline, 'part', plotUi.selectedPartId)
+      : null;
+    if (ctx?.part) {
+      plotUi.selectedPartId = ctx.part.id;
+      return { mode: 'part', ...ctx };
+    }
+    plotUi.selectedKind = 'overview';
+    plotUi.selectedPartId = '';
+  }
+
+  return { mode: 'overview', part: null, volume: null, chapter: null };
+}
+
+function getAdjacentChapters(outline, chapterId) {
+  const flat = [];
+  for (const part of outline?.parts || []) {
+    for (const vol of part.volumes || []) {
+      for (const ch of vol.chapters || []) {
+        flat.push({ part, volume: vol, chapter: ch });
+      }
+    }
+  }
+  const idx = flat.findIndex((item) => item.chapter.id === chapterId);
+  return {
+    prev: idx > 0 ? flat[idx - 1] : null,
+    next: idx !== -1 && idx < flat.length - 1 ? flat[idx + 1] : null
+  };
 }
 
 function getCardMetaBadge(card, typeKey) {
@@ -119,170 +173,98 @@ function renderTreeListMarkup(outline, plotUi) {
     return `
       <div class="plot-tree-empty">
         <p class="plot-muted-copy">尚未建立「部 → 卷 → 章」目录结构。</p>
-        <p class="plot-muted-copy">点击上方「+ 新建部」，或下方从现有节拍卡一键生成骨架。</p>
       </div>
     `;
   }
 
   return parts
-    .map((part, pIdx) => {
+    .map((part) => {
       const partMatch = !q || String(part.title || '').toLowerCase().includes(q);
       const volumes = Array.isArray(part.volumes) ? part.volumes : [];
-      const partEditing =
-        plotUi.editingNode?.kind === 'part' && plotUi.editingNode?.id === part.id;
-
-      const volumesHtml = part.collapsed
-        ? ''
-        : `
-          <div class="plot-tree-volumes">
-            ${
-              plotUi.inlineAdd?.kind === 'volume' && plotUi.inlineAdd?.parentId === part.id
-                ? `
-                  <form class="plot-inline-form" data-plot-inline-form>
-                    <input type="text" name="title" class="input-control plot-inline-input" placeholder="输入卷名，如：第一卷" required />
-                    <button type="submit" class="btn btn-primary btn-sm">建卷</button>
-                    <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
-                  </form>
-                `
-                : ''
-            }
-            ${
-              volumes.length === 0
-                ? '<div class="plot-tree-hint">本部分卷为空，点「+ 卷」创建</div>'
-                : volumes
-                    .map((vol, vIdx) => {
-                      const volMatch = !q || String(vol.title || '').toLowerCase().includes(q);
-                      const chapters = Array.isArray(vol.chapters) ? vol.chapters : [];
-                      const visibleChaps = chapters.filter(
-                        (ch) =>
-                          !q ||
-                          partMatch ||
-                          volMatch ||
-                          String(ch.title || '').toLowerCase().includes(q) ||
-                          `第${ch.number}章`.includes(q)
-                      );
-                      if (q && !partMatch && !volMatch && visibleChaps.length === 0) return '';
-                      const volEditing =
-                        plotUi.editingNode?.kind === 'volume' && plotUi.editingNode?.id === vol.id;
-
-                      return `
-                        <div class="plot-vol-box">
-                          <div class="plot-vol-head">
-                            ${
-                              volEditing
-                                ? `
-                                  <form class="plot-inline-form is-tight" data-plot-rename-form="volume:${escapeHtml(vol.id)}">
-                                    <input type="text" name="title" class="input-control plot-inline-input" value="${escapeHtml(vol.title)}" required />
-                                    <button type="submit" class="btn btn-primary btn-sm">存</button>
-                                    <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-rename>×</button>
-                                  </form>
-                                `
-                                : `
-                                  <button type="button" class="plot-tree-toggle" data-plot-toggle-vol="${escapeHtml(vol.id)}">
-                                    <span class="plot-caret">${vol.collapsed ? '▸' : '▾'}</span>
-                                    <span class="plot-vol-name">${escapeHtml(vol.title)}</span>
-                                  </button>
-                                  <div class="plot-node-actions">
-                                    <button type="button" class="plot-mini-btn" data-plot-open-inline="chapter" data-parent-id="${escapeHtml(vol.id)}" title="在本卷下新建章节">+ 章</button>
-                                    <button type="button" class="plot-mini-btn" data-plot-start-rename="volume:${escapeHtml(vol.id)}" title="重命名卷">改</button>
-                                    <button type="button" class="plot-mini-btn" data-plot-move-node="volume:${escapeHtml(vol.id)}:-1" ${vIdx === 0 ? 'disabled' : ''} title="上移">↑</button>
-                                    <button type="button" class="plot-mini-btn" data-plot-move-node="volume:${escapeHtml(vol.id)}:1" ${vIdx === volumes.length - 1 ? 'disabled' : ''} title="下移">↓</button>
-                                    <button type="button" class="plot-mini-btn is-danger" data-plot-del-node="volume:${escapeHtml(vol.id)}" title="删除卷">删</button>
-                                  </div>
-                                `
-                            }
-                          </div>
-                          ${
-                            plotUi.inlineAdd?.kind === 'chapter' && plotUi.inlineAdd?.parentId === vol.id
-                              ? `
-                                <form class="plot-inline-form" data-plot-inline-form>
-                                  <input type="text" name="title" class="input-control plot-inline-input" placeholder="输入章节标题…" required />
-                                  <button type="submit" class="btn btn-primary btn-sm">建章</button>
-                                  <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>×</button>
-                                </form>
-                              `
-                              : ''
-                          }
-                          ${
-                            vol.collapsed
-                              ? ''
-                              : `
-                                <div class="plot-chap-list">
-                                  ${
-                                    visibleChaps.length === 0
-                                      ? '<div class="plot-tree-hint">本卷暂无章节</div>'
-                                      : visibleChaps
-                                          .map((ch) => {
-                                            const active = ch.id === plotUi.selectedChapterId;
-                                            const slotCount = ch.cardSlots?.length || 0;
-                                            const sceneCount = ch.scenes?.length || 0;
-                                            return `
-                                              <button
-                                                type="button"
-                                                class="plot-chap-item${active ? ' is-active' : ''}"
-                                                data-plot-select-chapter="${escapeHtml(ch.id)}"
-                                              >
-                                                <div class="plot-chap-title-row">
-                                                  <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
-                                                  <span class="plot-chap-title">第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}</span>
-                                                </div>
-                                                <div class="plot-chap-meta tabular-nums">
-                                                  <span>${slotCount} 卡</span>
-                                                  <span>·</span>
-                                                  <span>${sceneCount} 场</span>
-                                                  ${ch.linkedBeatId ? '<span>· 🔗拍</span>' : ''}
-                                                </div>
-                                              </button>
-                                            `;
-                                          })
-                                          .join('')
-                                  }
-                                </div>
-                              `
-                          }
-                        </div>
-                      `;
-                    })
-                    .join('')
-            }
-          </div>
-        `;
 
       return `
         <section class="plot-part-box">
           <div class="plot-part-head">
-            ${
-              partEditing
-                ? `
-                  <form class="plot-inline-form is-tight" data-plot-rename-form="part:${escapeHtml(part.id)}">
-                    <input type="text" name="title" class="input-control plot-inline-input" value="${escapeHtml(part.title)}" required />
-                    <button type="submit" class="btn btn-primary btn-sm">存</button>
-                    <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-rename>×</button>
-                  </form>
-                `
-                : `
-                  <button type="button" class="plot-tree-toggle" data-plot-toggle-part="${escapeHtml(part.id)}">
-                    <span class="plot-caret">${part.collapsed ? '▸' : '▾'}</span>
-                    <span class="plot-part-name">${escapeHtml(part.title)}</span>
-                  </button>
-                  <div class="plot-node-actions">
-                    <button type="button" class="plot-mini-btn" data-plot-open-inline="volume" data-parent-id="${escapeHtml(part.id)}" title="在该部下新建卷">+ 卷</button>
-                    <button type="button" class="plot-mini-btn" data-plot-start-rename="part:${escapeHtml(part.id)}" title="重命名部">改</button>
-                    <button type="button" class="plot-mini-btn" data-plot-move-node="part:${escapeHtml(part.id)}:-1" ${pIdx === 0 ? 'disabled' : ''} title="上移">↑</button>
-                    <button type="button" class="plot-mini-btn" data-plot-move-node="part:${escapeHtml(part.id)}:1" ${pIdx === parts.length - 1 ? 'disabled' : ''} title="下移">↓</button>
-                    <button type="button" class="plot-mini-btn is-danger" data-plot-del-node="part:${escapeHtml(part.id)}" title="删除部">删</button>
-                  </div>
-                `
-            }
+            <button type="button" class="plot-tree-toggle" data-plot-toggle-part="${escapeHtml(part.id)}">
+              <span class="plot-caret">${part.collapsed ? '▸' : '▾'}</span>
+              <span class="splot-level-tag is-part">部</span>
+              <span class="plot-part-name">${escapeHtml(part.title)}</span>
+            </button>
+            <button type="button" class="plot-mini-btn" data-plot-nav="part:${escapeHtml(part.id)}">管</button>
           </div>
-          ${volumesHtml}
+          ${
+            part.collapsed
+              ? ''
+              : `
+                <div class="plot-tree-volumes">
+                  ${
+                    volumes.length === 0
+                      ? '<div class="plot-tree-hint">暂无分卷</div>'
+                      : volumes
+                          .map((vol) => {
+                            const volMatch = !q || String(vol.title || '').toLowerCase().includes(q);
+                            const chapters = Array.isArray(vol.chapters) ? vol.chapters : [];
+                            const visibleChaps = chapters.filter(
+                              (ch) =>
+                                !q ||
+                                partMatch ||
+                                volMatch ||
+                                String(ch.title || '').toLowerCase().includes(q) ||
+                                `第${ch.number}章`.includes(q)
+                            );
+                            if (q && !partMatch && !volMatch && visibleChaps.length === 0) return '';
+                            return `
+                              <div class="plot-vol-box">
+                                <div class="plot-vol-head">
+                                  <button type="button" class="plot-tree-toggle" data-plot-toggle-vol="${escapeHtml(vol.id)}">
+                                    <span class="plot-caret">${vol.collapsed ? '▸' : '▾'}</span>
+                                    <span class="splot-level-tag is-vol">卷</span>
+                                    <span class="plot-vol-name">${escapeHtml(vol.title)}</span>
+                                  </button>
+                                  <button type="button" class="plot-mini-btn" data-plot-nav="volume:${escapeHtml(vol.id)}">管</button>
+                                </div>
+                                ${
+                                  vol.collapsed
+                                    ? ''
+                                    : `
+                                      <div class="plot-chap-list">
+                                        ${visibleChaps
+                                          .map((ch) => {
+                                            const active =
+                                              plotUi.selectedKind === 'chapter' && ch.id === plotUi.selectedChapterId;
+                                            return `
+                                              <button
+                                                type="button"
+                                                class="plot-chap-item${active ? ' is-active' : ''}"
+                                                data-plot-nav="chapter:${escapeHtml(ch.id)}"
+                                              >
+                                                <div class="plot-chap-title-row">
+                                                  <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
+                                                  <span class="splot-level-tag is-chap">章</span>
+                                                  <span class="plot-chap-title">第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}</span>
+                                                </div>
+                                              </button>
+                                            `;
+                                          })
+                                          .join('')}
+                                      </div>
+                                    `
+                                }
+                              </div>
+                            `;
+                          })
+                          .join('')
+                  }
+                </div>
+              `
+          }
         </section>
       `;
     })
     .join('');
 }
 
-function renderTreePaneMarkup(outline, state, plotUi, isDrawer = false) {
+function renderMobileTreeDrawerMarkup(outline, state, plotUi) {
   const beatCount = (state.cards?.beat || []).length;
   return `
     <div class="plot-pane-inner plot-tree-pane-inner">
@@ -290,12 +272,8 @@ function renderTreePaneMarkup(outline, state, plotUi, isDrawer = false) {
         <div class="plot-pane-head-row">
           <h2 class="plot-pane-title">部 · 卷 · 章目录</h2>
           <div class="plot-pane-head-btns">
-            <button type="button" class="btn btn-sm" data-plot-open-inline="part">+ 新建部</button>
-            ${
-              isDrawer
-                ? '<button type="button" class="btn btn-sm btn-ghost" data-plot-close-drawers>关闭</button>'
-                : ''
-            }
+            <button type="button" class="btn btn-sm" data-plot-nav="overview">总览</button>
+            <button type="button" class="btn btn-sm btn-ghost" data-plot-close-drawers>关闭</button>
           </div>
         </div>
         <input
@@ -303,31 +281,18 @@ function renderTreePaneMarkup(outline, state, plotUi, isDrawer = false) {
           class="input-control plot-search-input"
           data-plot-tree-filter
           value="${escapeHtml(plotUi.treeFilter || '')}"
-          placeholder="筛选部 / 卷 / 章标题…"
-          aria-label="筛选部卷章标题"
+          placeholder="筛选部 / 卷 / 章…"
+          aria-label="筛选部卷章"
         />
-        ${
-          plotUi.inlineAdd?.kind === 'part'
-            ? `
-              <form class="plot-inline-form" data-plot-inline-form>
-                <input type="text" name="title" class="input-control plot-inline-input" placeholder="输入部标题，如：第一部" required />
-                <button type="submit" class="btn btn-primary btn-sm">确定</button>
-                <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
-              </form>
-            `
-            : ''
-        }
       </div>
-
-      <div class="plot-pane-scroll" id="plot-tree-list">
+      <div class="plot-pane-scroll" id="plot-drawer-tree-list">
         ${renderTreeListMarkup(outline, plotUi)}
       </div>
-
       <div class="plot-pane-foot">
         ${
           beatCount > 0
             ? `<button type="button" class="btn btn-sm plot-full-btn" data-plot-seed-beats>从现有节拍（${beatCount} 张）生成目录</button>`
-            : '<div class="plot-tree-hint">点选章节后，从右侧卡片池放入卡片</div>'
+            : '<div class="plot-tree-hint">点选任意部/卷/章切换工作台视图</div>'
         }
       </div>
     </div>
@@ -594,47 +559,477 @@ function renderPeekDrawerMarkup(state, plotUi, activeChapter, cardIndex) {
   `;
 }
 
-function renderCenterPaneMarkup(outline, state, plotUi, ctx, cardIndex) {
-  if (!ctx?.chapter) {
-    const beatCount = (state.cards?.beat || []).length;
+function renderOverviewStageMarkup(outline, state, plotUi) {
+  const stats = getOutlineStats(outline);
+  const parts = Array.isArray(outline?.parts) ? outline.parts : [];
+  const beatCount = (state.cards?.beat || []).length;
+
+  const headerHtml = `
+    <header class="page-header">
+      <div class="page-title-block">
+        <div class="page-title-row">
+          <h1 class="page-title">卷章剧情台</h1>
+          <span class="page-count tabular-nums">${stats.partCount} 部 · ${stats.volumeCount} 卷 · ${stats.chapterCount} 章</span>
+          ${state.demoMode ? '<span class="pill-tag">示例数据</span>' : ''}
+        </div>
+        <p class="page-desc">
+          独立于设定牌库的层级剧情目录：按「部 → 卷 → 章」拆解整本书结构，再点进单章装配设定卡并推演分场剧情。
+        </p>
+      </div>
+      <div class="header-actions">
+        ${
+          beatCount > 0
+            ? `<button type="button" class="btn" data-plot-seed-beats>从现有节拍生成目录（${beatCount} 张）</button>`
+            : ''
+        }
+        <button type="button" class="btn btn-primary" data-plot-open-inline="part">
+          ${ICONS.plus}
+          <span>新建部</span>
+        </button>
+      </div>
+    </header>
+  `;
+
+  const inlinePartForm =
+    plotUi.inlineAdd?.kind === 'part'
+      ? `
+        <form class="plot-card plot-inline-create-bar" data-plot-inline-form>
+          <span class="splot-level-tag is-part">部</span>
+          <input type="text" name="title" class="input-control" placeholder="输入新一部标题（如：第一部 · 灰港起风）…" required />
+          <button type="submit" class="btn btn-primary btn-sm">创建部</button>
+          <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
+        </form>
+      `
+      : '';
+
+  if (parts.length === 0) {
     return `
-      <div class="plot-center-empty">
-        <div class="plot-empty-card">
-          <h2>卷章剧情台</h2>
-          <p>按「部 → 卷 → 章」组织整本书，把人物、地域、势力、规则与伏笔卡片拖进指定章节来编排分场剧情。</p>
-          <div class="plot-empty-actions">
-            ${
-              beatCount > 0
-                ? `<button type="button" class="btn btn-primary" data-plot-seed-beats>按现有分卷与节拍（${beatCount} 张）一键生成目录</button>`
-                : ''
-            }
-            <button type="button" class="btn${beatCount > 0 ? '' : ' btn-primary'}" data-plot-quick-init-part>新建第一部与第一章</button>
+      <div class="plot-stage-wide">
+        ${headerHtml}
+        ${inlinePartForm}
+        <div class="plot-center-empty">
+          <div class="plot-empty-card">
+            <h2>尚未划分「部 → 卷 → 章」</h2>
+            <p>先建立一个「部 / 卷 / 章」结构，或直接从双轨排章板的现有节拍卡一键导入生成。</p>
+            <div class="plot-empty-actions">
+              ${
+                beatCount > 0
+                  ? `<button type="button" class="btn btn-primary" data-plot-seed-beats>按现有分卷与节拍（${beatCount} 张）一键生成</button>`
+                  : ''
+              }
+              <button type="button" class="btn${beatCount > 0 ? '' : ' btn-primary'}" data-plot-quick-init-part>新建第一部与第一章</button>
+            </div>
           </div>
         </div>
       </div>
     `;
   }
 
+  return `
+    <div class="plot-stage-wide">
+      ${headerHtml}
+      ${inlinePartForm}
+      <div class="plot-part-stack">
+        ${parts
+          .map((part, pIdx) => {
+            const volumes = Array.isArray(part.volumes) ? part.volumes : [];
+            const partChaps = volumes.reduce((s, v) => s + (v.chapters?.length || 0), 0);
+            const inlineVol =
+              plotUi.inlineAdd?.kind === 'volume' && plotUi.inlineAdd?.parentId === part.id;
+
+            return `
+              <section class="plot-card plot-part-overview-card">
+                <div class="plot-part-card-head">
+                  <div class="plot-part-card-title-group">
+                    <span class="splot-level-tag is-part">部</span>
+                    <button type="button" class="plot-level-title-btn" data-plot-nav="part:${escapeHtml(part.id)}">${escapeHtml(part.title)}</button>
+                    <span class="page-count tabular-nums">${volumes.length} 卷 · ${partChaps} 章</span>
+                  </div>
+                  <div class="plot-level-actions">
+                    <button type="button" class="btn btn-sm" data-plot-open-inline="volume" data-parent-id="${escapeHtml(part.id)}">+ 新建卷</button>
+                    <button type="button" class="btn btn-sm" data-plot-nav="part:${escapeHtml(part.id)}">进入部视图</button>
+                    <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="part:${escapeHtml(part.id)}:-1" ${pIdx === 0 ? 'disabled' : ''} aria-label="上移部">${ICONS.up}</button>
+                    <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="part:${escapeHtml(part.id)}:1" ${pIdx === parts.length - 1 ? 'disabled' : ''} aria-label="下移部">${ICONS.down}</button>
+                    <button type="button" class="btn btn-sm btn-ghost is-danger" data-plot-del-node="part:${escapeHtml(part.id)}">删除</button>
+                  </div>
+                </div>
+                ${
+                  part.summary
+                    ? `<p class="plot-level-summary">${escapeHtml(part.summary)}</p>`
+                    : ''
+                }
+                ${
+                  inlineVol
+                    ? `
+                      <form class="plot-inline-create-bar is-sub" data-plot-inline-form>
+                        <span class="splot-level-tag is-vol">卷</span>
+                        <input type="text" name="title" class="input-control" placeholder="输入在「${escapeHtml(part.title)}」下新建的卷名…" required />
+                        <button type="submit" class="btn btn-primary btn-sm">建卷</button>
+                        <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
+                      </form>
+                    `
+                    : ''
+                }
+                <div class="plot-vol-grid">
+                  ${
+                    volumes.length === 0
+                      ? '<div class="plot-empty-box">本部暂无分卷，点上方「+ 新建卷」创建。</div>'
+                      : volumes
+                          .map((vol) => {
+                            const chapters = Array.isArray(vol.chapters) ? vol.chapters : [];
+                            const inlineChap =
+                              plotUi.inlineAdd?.kind === 'chapter' && plotUi.inlineAdd?.parentId === vol.id;
+                            return `
+                              <article class="plot-vol-card">
+                                <div class="plot-vol-card-head">
+                                  <div class="plot-vol-title-row">
+                                    <span class="splot-level-tag is-vol">卷</span>
+                                    <button type="button" class="plot-vol-title-btn" data-plot-nav="volume:${escapeHtml(vol.id)}">${escapeHtml(vol.title)}</button>
+                                  </div>
+                                  <div class="plot-vol-mini-acts">
+                                    <span class="tabular-nums plot-pane-tip">${chapters.length} 章</span>
+                                    <button type="button" class="plot-mini-btn" data-plot-open-inline="chapter" data-parent-id="${escapeHtml(vol.id)}">+ 章</button>
+                                  </div>
+                                </div>
+                                ${
+                                  vol.summary
+                                    ? `<p class="plot-vol-summary">${escapeHtml(vol.summary)}</p>`
+                                    : ''
+                                }
+                                ${
+                                  inlineChap
+                                    ? `
+                                      <form class="plot-inline-form" data-plot-inline-form>
+                                        <input type="text" name="title" class="input-control plot-inline-input" placeholder="输入章节标题…" required />
+                                        <button type="submit" class="btn btn-primary btn-sm">建章</button>
+                                        <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>×</button>
+                                      </form>
+                                    `
+                                    : ''
+                                }
+                                <div class="plot-chap-pills">
+                                  ${
+                                    chapters.length === 0
+                                      ? '<span class="plot-pane-tip">暂无章节</span>'
+                                      : chapters
+                                          .map(
+                                            (ch) => `
+                                            <button
+                                              type="button"
+                                              class="plot-overview-chap-pill"
+                                              data-plot-nav="chapter:${escapeHtml(ch.id)}"
+                                            >
+                                              <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
+                                              <span class="splot-level-tag is-chap">章</span>
+                                              <span>第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}</span>
+                                              <span class="plot-pill-meta tabular-nums">${ch.cardSlots?.length || 0}卡</span>
+                                            </button>
+                                          `
+                                          )
+                                          .join('')
+                                  }
+                                </div>
+                              </article>
+                            `;
+                          })
+                          .join('')
+                  }
+                </div>
+              </section>
+            `;
+          })
+          .join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderPartStageMarkup(outline, plotUi, partCtx) {
+  const { part, partIndex } = partCtx;
+  const parts = outline.parts || [];
+  const volumes = part.volumes || [];
+  const totalChaps = volumes.reduce((s, v) => s + (v.chapters?.length || 0), 0);
+
+  return `
+    <div class="plot-stage-wide">
+      <nav class="plot-level-bar" aria-label="卷章层级导航">
+        <button type="button" class="plot-crumb-btn" data-plot-nav="overview">卷章总览</button>
+        <span aria-hidden="true">›</span>
+        <span class="plot-crumb-current-pill"><span class="splot-level-tag is-part">部</span> ${escapeHtml(part.title)}</span>
+      </nav>
+
+      <section class="plot-card plot-level-header-card">
+        <div class="plot-part-card-head">
+          <div class="plot-level-title-input-row">
+            <span class="splot-level-tag is-part">部</span>
+            <input
+              type="text"
+              class="input-control plot-ch-title-input"
+              data-plot-node-field="part:${escapeHtml(part.id)}:title"
+              value="${escapeHtml(part.title)}"
+              aria-label="部标题"
+            />
+            <span class="page-count tabular-nums">${volumes.length} 卷 · ${totalChaps} 章</span>
+          </div>
+          <div class="plot-level-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-plot-open-inline="volume" data-parent-id="${escapeHtml(part.id)}">+ 在本部新建卷</button>
+            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="part:${escapeHtml(part.id)}:-1" ${partIndex === 0 ? 'disabled' : ''} aria-label="上移部">${ICONS.up}</button>
+            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="part:${escapeHtml(part.id)}:1" ${partIndex === parts.length - 1 ? 'disabled' : ''} aria-label="下移部">${ICONS.down}</button>
+            <button type="button" class="btn btn-sm btn-ghost is-danger" data-plot-del-node="part:${escapeHtml(part.id)}">删除本部</button>
+          </div>
+        </div>
+        <textarea
+          class="textarea-control"
+          rows="2"
+          data-plot-node-field="part:${escapeHtml(part.id)}:summary"
+          placeholder="记录这一部的阶段主线定位与核心矛盾…"
+          aria-label="本部阶段主线梗概"
+        >${escapeHtml(part.summary || '')}</textarea>
+      </section>
+
+      ${
+        plotUi.inlineAdd?.kind === 'volume' && plotUi.inlineAdd?.parentId === part.id
+          ? `
+            <form class="plot-card plot-inline-create-bar" data-plot-inline-form>
+              <span class="splot-level-tag is-vol">卷</span>
+              <input type="text" name="title" class="input-control" placeholder="输入新卷名，如：第二卷 · 潮底" required />
+              <button type="submit" class="btn btn-primary btn-sm">创建卷</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
+            </form>
+          `
+          : ''
+      }
+
+      <div class="plot-vol-grid is-two-col">
+        ${
+          volumes.length === 0
+            ? '<div class="plot-empty-box">本部暂无分卷，点右上角「+ 在本部新建卷」开始规划分卷。</div>'
+            : volumes
+                .map((vol, vIdx) => {
+                  const chapters = vol.chapters || [];
+                  const slotSum = chapters.reduce((s, c) => s + (c.cardSlots?.length || 0), 0);
+                  const inlineChap =
+                    plotUi.inlineAdd?.kind === 'chapter' && plotUi.inlineAdd?.parentId === vol.id;
+                  return `
+                    <article class="plot-card plot-vol-card">
+                      <div class="plot-vol-card-head">
+                        <div class="plot-vol-title-row">
+                          <span class="splot-level-tag is-vol">卷</span>
+                          <button type="button" class="plot-vol-title-btn" data-plot-nav="volume:${escapeHtml(vol.id)}">${escapeHtml(vol.title)}</button>
+                        </div>
+                        <div class="plot-level-actions">
+                          <button type="button" class="btn btn-sm" data-plot-open-inline="chapter" data-parent-id="${escapeHtml(vol.id)}">+ 加章</button>
+                          <button type="button" class="btn btn-sm" data-plot-nav="volume:${escapeHtml(vol.id)}">进入卷</button>
+                          <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="volume:${escapeHtml(vol.id)}:-1" ${vIdx === 0 ? 'disabled' : ''} aria-label="上移卷">${ICONS.up}</button>
+                          <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="volume:${escapeHtml(vol.id)}:1" ${vIdx === volumes.length - 1 ? 'disabled' : ''} aria-label="下移卷">${ICONS.down}</button>
+                          <button type="button" class="btn btn-sm btn-ghost is-danger" data-plot-del-node="volume:${escapeHtml(vol.id)}">删</button>
+                        </div>
+                      </div>
+                      <div class="plot-pane-tip tabular-nums">${chapters.length} 章 · 共挂载 ${slotSum} 次卡片</div>
+                      ${vol.summary ? `<p class="plot-vol-summary">${escapeHtml(vol.summary)}</p>` : ''}
+                      ${
+                        inlineChap
+                          ? `
+                            <form class="plot-inline-form" data-plot-inline-form>
+                              <input type="text" name="title" class="input-control plot-inline-input" placeholder="输入章节标题…" required />
+                              <button type="submit" class="btn btn-primary btn-sm">建章</button>
+                              <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>×</button>
+                            </form>
+                          `
+                          : ''
+                      }
+                      <div class="plot-chap-pills">
+                        ${
+                          chapters.length === 0
+                            ? '<span class="plot-pane-tip">本卷暂无章节</span>'
+                            : chapters
+                                .map(
+                                  (ch) => `
+                                  <button type="button" class="plot-overview-chap-pill" data-plot-nav="chapter:${escapeHtml(ch.id)}">
+                                    <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
+                                    <span class="splot-level-tag is-chap">章</span>
+                                    <span>第${escapeHtml(ch.number)}章 · ${escapeHtml(ch.title)}</span>
+                                    <span class="plot-pill-meta tabular-nums">${ch.cardSlots?.length || 0}卡</span>
+                                  </button>
+                                `
+                                )
+                                .join('')
+                        }
+                      </div>
+                    </article>
+                  `;
+                })
+                .join('')
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderVolumeStageMarkup(partCtx, plotUi, cardIndex) {
+  const { part, volume: vol, volumeIndex } = partCtx;
+  const volumes = part.volumes || [];
+  const chapters = vol.chapters || [];
+
+  return `
+    <div class="plot-stage-wide">
+      <nav class="plot-level-bar" aria-label="卷章层级导航">
+        <button type="button" class="plot-crumb-btn" data-plot-nav="overview">卷章总览</button>
+        <span aria-hidden="true">›</span>
+        <button type="button" class="plot-crumb-btn" data-plot-nav="part:${escapeHtml(part.id)}">
+          <span class="splot-level-tag is-part">部</span> ${escapeHtml(part.title)}
+        </button>
+        <span aria-hidden="true">›</span>
+        <span class="plot-crumb-current-pill"><span class="splot-level-tag is-vol">卷</span> ${escapeHtml(vol.title)}</span>
+      </nav>
+
+      <section class="plot-card plot-level-header-card">
+        <div class="plot-part-card-head">
+          <div class="plot-level-title-input-row">
+            <span class="splot-level-tag is-vol">卷</span>
+            <input
+              type="text"
+              class="input-control plot-ch-title-input"
+              data-plot-node-field="volume:${escapeHtml(vol.id)}:title"
+              value="${escapeHtml(vol.title)}"
+              aria-label="卷标题"
+            />
+            <span class="page-count tabular-nums">${chapters.length} 章</span>
+          </div>
+          <div class="plot-level-actions">
+            <button type="button" class="btn btn-primary btn-sm" data-plot-open-inline="chapter" data-parent-id="${escapeHtml(vol.id)}">+ 在本卷新建章</button>
+            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="volume:${escapeHtml(vol.id)}:-1" ${volumeIndex === 0 ? 'disabled' : ''} aria-label="上移卷">${ICONS.up}</button>
+            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="volume:${escapeHtml(vol.id)}:1" ${volumeIndex === volumes.length - 1 ? 'disabled' : ''} aria-label="下移卷">${ICONS.down}</button>
+            <button type="button" class="btn btn-sm btn-ghost is-danger" data-plot-del-node="volume:${escapeHtml(vol.id)}">删除本卷</button>
+          </div>
+        </div>
+        <textarea
+          class="textarea-control"
+          rows="2"
+          data-plot-node-field="volume:${escapeHtml(vol.id)}:summary"
+          placeholder="记录本卷的核心冲突、阶段目标与高潮收束点…"
+          aria-label="本卷卷纲梗概"
+        >${escapeHtml(vol.summary || '')}</textarea>
+      </section>
+
+      ${
+        plotUi.inlineAdd?.kind === 'chapter' && plotUi.inlineAdd?.parentId === vol.id
+          ? `
+            <form class="plot-card plot-inline-create-bar" data-plot-inline-form>
+              <span class="splot-level-tag is-chap">章</span>
+              <input type="text" name="title" class="input-control" placeholder="输入本章标题…" required />
+              <button type="submit" class="btn btn-primary btn-sm">创建并打开本章</button>
+              <button type="button" class="btn btn-sm btn-ghost" data-plot-cancel-inline>取消</button>
+            </form>
+          `
+          : ''
+      }
+
+      <div class="plot-chap-deck-list">
+        ${
+          chapters.length === 0
+            ? '<div class="plot-empty-box">本卷尚无章节，点上方「+ 在本卷新建章」创建本章并放入所需卡片。</div>'
+            : chapters
+                .map((ch, cIdx) => {
+                  const slots = ch.cardSlots || [];
+                  const scenes = ch.scenes || [];
+                  return `
+                    <article class="plot-card plot-chap-deck-row">
+                      <div class="plot-chap-deck-main">
+                        <div class="plot-chap-deck-head">
+                          <div class="plot-chap-deck-title-group">
+                            <span class="plot-status-dot" data-ch-status="${escapeHtml(ch.status)}"></span>
+                            <span class="splot-level-tag is-chap">章</span>
+                            <button type="button" class="plot-level-title-btn" data-plot-nav="chapter:${escapeHtml(ch.id)}">
+                              第 ${escapeHtml(ch.number)} 章 · ${escapeHtml(ch.title)}
+                            </button>
+                            <span class="pill-tag">${escapeHtml(ch.status)}</span>
+                            <span class="plot-pane-tip tabular-nums">${slots.length} 卡 · ${scenes.length} 场</span>
+                            ${ch.linkedBeatId ? '<span class="plot-mini-badge is-accent">🔗 已绑排章节拍</span>' : ''}
+                          </div>
+                          <div class="plot-level-actions">
+                            <button type="button" class="btn btn-primary btn-sm" data-plot-nav="chapter:${escapeHtml(ch.id)}">编排本章剧情 →</button>
+                            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="chapter:${escapeHtml(ch.id)}:-1" ${cIdx === 0 ? 'disabled' : ''} aria-label="上移章">${ICONS.up}</button>
+                            <button type="button" class="btn btn-icon btn-sm" data-plot-move-node="chapter:${escapeHtml(ch.id)}:1" ${cIdx === chapters.length - 1 ? 'disabled' : ''} aria-label="下移章">${ICONS.down}</button>
+                            <button type="button" class="btn btn-sm btn-ghost is-danger" data-plot-del-node="chapter:${escapeHtml(ch.id)}">删除</button>
+                          </div>
+                        </div>
+                        ${
+                          ch.summary
+                            ? `<p class="plot-chap-deck-summary">${escapeHtml(ch.summary)}</p>`
+                            : ''
+                        }
+                        <div class="plot-chap-deck-slots">
+                          ${
+                            slots.length === 0
+                              ? '<span class="plot-pane-tip">尚未放入设定卡片</span>'
+                              : slots
+                                  .map((s) => {
+                                    const c = cardIndex.get(s.cardId);
+                                    if (!c) return '';
+                                    return `
+                                      <span class="plot-scene-chip" data-deck="${escapeHtml(s.typeKey)}">
+                                        <span class="plot-chip-name">${escapeHtml(c.title || '(未命名)')}</span>
+                                      </span>
+                                    `;
+                                  })
+                                  .join('')
+                          }
+                        </div>
+                      </div>
+                    </article>
+                  `;
+                })
+                .join('')
+        }
+      </div>
+    </div>
+  `;
+}
+
+function renderChapterCenterMarkup(outline, state, plotUi, ctx, cardIndex) {
   const { part, volume, chapter: ch } = ctx;
   const locCards = state.cards?.loc || [];
   const linkedBeat = ch.linkedBeatId
     ? (state.cards?.beat || []).find((b) => b.id === ch.linkedBeatId) || null
     : null;
-  const stats = getOutlineStats(outline);
+  const adjacent = getAdjacentChapters(outline, ch.id);
 
   return `
     <div class="plot-center-inner">
-      <!-- 章头：面包屑、标题、状态、节拍同步、避讳词 -->
+      <!-- 顶层部/卷/章面包屑与章节跳转 -->
+      <nav class="plot-level-bar" aria-label="卷章层级导航">
+        <div class="plot-breadcrumb">
+          <button type="button" class="plot-crumb-btn" data-plot-nav="overview">卷章总览</button>
+          <span aria-hidden="true">›</span>
+          <button type="button" class="plot-crumb-btn" data-plot-nav="part:${escapeHtml(part.id)}">
+            <span class="splot-level-tag is-part">部</span> ${escapeHtml(part.title)}
+          </button>
+          <span aria-hidden="true">›</span>
+          <button type="button" class="plot-crumb-btn" data-plot-nav="volume:${escapeHtml(volume.id)}">
+            <span class="splot-level-tag is-vol">卷</span> ${escapeHtml(volume.title)}
+          </button>
+          <span aria-hidden="true">›</span>
+          <span class="plot-crumb-current-pill"><span class="splot-level-tag is-chap">章</span> 第 ${escapeHtml(ch.number)} 章</span>
+        </div>
+        <div class="plot-sibling-nav">
+          <button
+            type="button"
+            class="btn btn-sm"
+            ${adjacent.prev ? `data-plot-nav="chapter:${escapeHtml(adjacent.prev.chapter.id)}"` : 'disabled'}
+          >‹ 上一章</button>
+          <button
+            type="button"
+            class="btn btn-sm"
+            ${adjacent.next ? `data-plot-nav="chapter:${escapeHtml(adjacent.next.chapter.id)}"` : 'disabled'}
+          >下一章 ›</button>
+        </div>
+      </nav>
+
+      <!-- 章头：标题、状态、节拍同步、避讳词 -->
       <section class="plot-card plot-chapter-header">
         <div class="plot-chapter-crumb-row">
-          <div class="plot-breadcrumb">
-            <span>${escapeHtml(part.title)}</span>
-            <span aria-hidden="true">›</span>
-            <span>${escapeHtml(volume.title)}</span>
-            <span aria-hidden="true">›</span>
-            <span class="plot-crumb-current">第 ${escapeHtml(ch.number)} 章</span>
-            <span class="plot-crumb-stats tabular-nums">（全书 ${stats.partCount} 部 · ${stats.volumeCount} 卷 · ${stats.chapterCount} 章）</span>
-          </div>
+          <span class="plot-crumb-stats tabular-nums">本章已装入 ${ch.cardSlots.length} 张设定卡 · ${ch.scenes.length} 个剧情场景</span>
           <div class="plot-header-controls">
             ${renderTabooBadgeMarkup(ch, state.dictionary)}
             <select class="select-control plot-compact-select" data-plot-ch-status aria-label="章节进度状态">
@@ -765,7 +1160,7 @@ function renderCenterPaneMarkup(outline, state, plotUi, ctx, cardIndex) {
             <h3 class="plot-sec-title">分场景剧情流</h3>
             <p class="plot-sec-desc">按场景拆解本章冲突与推进；也可直接把右侧卡片拖进具体某一场（会自动补入本章卡槽）。</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" data-plot-add-scene>
+          <button type="button" class="btn btn-primary btn-sm" data-plot-new-scene>
             ${ICONS.plus}
             <span>添加场景</span>
           </button>
@@ -933,29 +1328,37 @@ export function renderPlotStudioView(container, state, actions) {
   const outline = state.outline || createEmptyOutline();
   const plotUi = resolvePlotUi(state);
   const cardIndex = buildCardIndex(state.cards);
-  const ctx = getSelectedChapterContext(outline, plotUi);
-  const activeChapter = ctx?.chapter || null;
+  const ctx = resolveScopeContext(outline, plotUi);
+  const activeChapter = ctx.mode === 'chapter' ? ctx.chapter : null;
 
-  container.innerHTML = `
-    <div class="plot-studio-shell">
+  let mainStageHtml = '';
+  if (ctx.mode === 'overview') {
+    mainStageHtml = renderOverviewStageMarkup(outline, state, plotUi);
+  } else if (ctx.mode === 'part') {
+    mainStageHtml = renderPartStageMarkup(outline, plotUi, ctx);
+  } else if (ctx.mode === 'volume') {
+    mainStageHtml = renderVolumeStageMarkup(ctx, plotUi, cardIndex);
+  } else {
+    mainStageHtml = `
       <div class="plot-mobile-subbar">
-        <button type="button" class="btn btn-sm" data-plot-open-left-drawer>☰ 卷章目录</button>
-        <span class="plot-mobile-subbar-title">${activeChapter ? escapeHtml(`第${activeChapter.number}章 · ${activeChapter.title}`) : '卷章剧情台'}</span>
+        <button type="button" class="btn btn-sm" data-plot-open-left-drawer>☰ 部 / 卷 / 章</button>
+        <span class="plot-mobile-subbar-title">${escapeHtml(`第${activeChapter.number}章 · ${activeChapter.title}`)}</span>
         <button type="button" class="btn btn-primary btn-sm" data-plot-open-right-drawer>+ 卡片池</button>
       </div>
-
       <div class="plot-studio-grid">
-        <aside class="plot-tree-pane" aria-label="部卷章目录树">
-          ${renderTreePaneMarkup(outline, state, plotUi, false)}
-        </aside>
         <section class="plot-center-pane" aria-label="当前章节剧情构建台">
-          ${renderCenterPaneMarkup(outline, state, plotUi, ctx, cardIndex)}
+          ${renderChapterCenterMarkup(outline, state, plotUi, ctx, cardIndex)}
         </section>
         <aside class="plot-pool-pane" aria-label="全库卡片池">
           ${renderPoolPaneMarkup(state, plotUi, activeChapter, false)}
         </aside>
       </div>
+    `;
+  }
 
+  container.innerHTML = `
+    <div class="plot-studio-shell">
+      ${mainStageHtml}
       ${
         plotUi.leftDrawerOpen || plotUi.rightDrawerOpen
           ? '<div class="plot-drawer-backdrop" data-plot-close-drawers></div>'
@@ -963,7 +1366,7 @@ export function renderPlotStudioView(container, state, actions) {
       }
       ${
         plotUi.leftDrawerOpen
-          ? `<div class="plot-mobile-drawer is-left" role="dialog" aria-label="部卷章目录">${renderTreePaneMarkup(outline, state, plotUi, true)}</div>`
+          ? `<div class="plot-mobile-drawer is-left" role="dialog" aria-label="部卷章目录">${renderMobileTreeDrawerMarkup(outline, state, plotUi)}</div>`
           : ''
       }
       ${
@@ -971,7 +1374,6 @@ export function renderPlotStudioView(container, state, actions) {
           ? `<div class="plot-mobile-drawer is-right" role="dialog" aria-label="全库卡片池">${renderPoolPaneMarkup(state, plotUi, activeChapter, true)}</div>`
           : ''
       }
-
       ${renderPeekDrawerMarkup(state, plotUi, activeChapter, cardIndex)}
     </div>
   `;
@@ -1001,6 +1403,7 @@ function bindPoolDragAndClick(root, state, actions, plotUi, outline, ctx) {
     btn.addEventListener('click', () => {
       if (!ctx?.chapter) return;
       const [typeKey, cardId] = String(btn.dataset.plotAddChapter || '').split(':');
+      if (!typeKey || !cardId) return;
       const { nextOutline } = upsertChapterCardSlot(outline, ctx.chapter.id, { typeKey, cardId });
       actions.updateOutline(nextOutline, { undoLabel: '放入卡片到章节', toast: '已放入当前章节卡槽' });
     });
@@ -1012,6 +1415,7 @@ function bindPoolDragAndClick(root, state, actions, plotUi, outline, ctx) {
       const targetSceneId = plotUi.activeSceneId || ctx.chapter.scenes?.[0]?.id;
       if (!targetSceneId) return;
       const [typeKey, cardId] = String(btn.dataset.plotAddScene || '').split(':');
+      if (!typeKey || !cardId) return;
       const { nextOutline, active } = toggleSceneCardRef(
         outline,
         ctx.chapter.id,
@@ -1035,13 +1439,12 @@ function bindPoolDragAndClick(root, state, actions, plotUi, outline, ctx) {
   });
 }
 
-function bindTreeNodeEvents(root, state, actions, outline, plotUi) {
+function bindDrawerTreeEvents(root, outline, plotUi, actions) {
   root.querySelectorAll('[data-plot-toggle-part]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const partId = btn.dataset.plotTogglePart;
-      const found = findOutlineNode(outline, 'part', partId);
+      const found = findOutlineNode(outline, 'part', btn.dataset.plotTogglePart);
       if (!found?.part) return;
-      const { nextOutline } = updateOutlineNode(outline, 'part', partId, {
+      const { nextOutline } = updateOutlineNode(outline, 'part', found.part.id, {
         collapsed: !found.part.collapsed
       });
       actions.updateOutline(nextOutline);
@@ -1050,130 +1453,20 @@ function bindTreeNodeEvents(root, state, actions, outline, plotUi) {
 
   root.querySelectorAll('[data-plot-toggle-vol]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const volId = btn.dataset.plotToggleVol;
-      const found = findOutlineNode(outline, 'volume', volId);
+      const found = findOutlineNode(outline, 'volume', btn.dataset.plotToggleVol);
       if (!found?.volume) return;
-      const { nextOutline } = updateOutlineNode(outline, 'volume', volId, {
+      const { nextOutline } = updateOutlineNode(outline, 'volume', found.volume.id, {
         collapsed: !found.volume.collapsed
       });
       actions.updateOutline(nextOutline);
     });
   });
 
-  root.querySelectorAll('[data-plot-select-chapter]').forEach((btn) => {
+  root.querySelectorAll('[data-plot-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      plotUi.selectedChapterId = btn.dataset.plotSelectChapter;
-      const found = findOutlineNode(outline, 'chapter', plotUi.selectedChapterId);
-      plotUi.activeSceneId = found?.chapter?.scenes?.[0]?.id || '';
-      plotUi.scenePickerId = null;
+      const [kind, id = ''] = String(btn.dataset.plotNav || '').split(':');
       plotUi.leftDrawerOpen = false;
-      actions.rerenderCurrentView();
-    });
-  });
-
-  root.querySelectorAll('[data-plot-open-inline]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      plotUi.inlineAdd = {
-        kind: btn.dataset.plotOpenInline,
-        parentId: btn.dataset.parentId || null
-      };
-      actions.rerenderCurrentView();
-      setTimeout(() => {
-        root.querySelector('[data-plot-inline-form] input[name="title"]')?.focus();
-      }, 0);
-    });
-  });
-
-  root.querySelectorAll('[data-plot-cancel-inline]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      plotUi.inlineAdd = null;
-      actions.rerenderCurrentView();
-    });
-  });
-
-  root.querySelectorAll('[data-plot-inline-form]').forEach((form) => {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const title = form.querySelector('input[name="title"]')?.value?.trim();
-      if (!title || !plotUi.inlineAdd) return;
-      const spec = plotUi.inlineAdd;
-      plotUi.inlineAdd = null;
-
-      if (spec.kind === 'part') {
-        const { nextOutline, part } = addPart(outline, { title });
-        const withVol = addVolume(nextOutline, part.id, { title: '第一卷' });
-        actions.updateOutline(withVol.nextOutline, { undoLabel: `新建部「${title}」`, toast: `已新建「${part.title}」` });
-      } else if (spec.kind === 'volume') {
-        const { nextOutline, volume } = addVolume(outline, spec.parentId, { title });
-        actions.updateOutline(nextOutline, { undoLabel: `新建卷「${title}」`, toast: `已新建「${volume.title}」` });
-      } else if (spec.kind === 'chapter') {
-        const { nextOutline, chapter } = addChapter(outline, spec.parentId, { title });
-        plotUi.selectedChapterId = chapter.id;
-        plotUi.activeSceneId = chapter.scenes[0]?.id || '';
-        plotUi.leftDrawerOpen = false;
-        actions.updateOutline(nextOutline, {
-          undoLabel: `新建章节「${title}」`,
-          toast: `已新建第 ${chapter.number} 章「${chapter.title}」`
-        });
-      }
-    });
-  });
-
-  root.querySelectorAll('[data-plot-start-rename]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [kind, id] = String(btn.dataset.plotStartRename || '').split(':');
-      plotUi.editingNode = { kind, id };
-      actions.rerenderCurrentView();
-      setTimeout(() => {
-        root.querySelector('[data-plot-rename-form] input[name="title"]')?.focus();
-      }, 0);
-    });
-  });
-
-  root.querySelectorAll('[data-plot-cancel-rename]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      plotUi.editingNode = null;
-      actions.rerenderCurrentView();
-    });
-  });
-
-  root.querySelectorAll('[data-plot-rename-form]').forEach((form) => {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const [kind, id] = String(form.dataset.plotRenameForm || '').split(':');
-      const title = form.querySelector('input[name="title"]')?.value?.trim();
-      plotUi.editingNode = null;
-      if (!title) {
-        actions.rerenderCurrentView();
-        return;
-      }
-      const { nextOutline } = updateOutlineNode(outline, kind, id, { title });
-      actions.updateOutline(nextOutline, { undoLabel: '重命名目录', toast: `已更名为「${title}」` });
-    });
-  });
-
-  root.querySelectorAll('[data-plot-move-node]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [kind, id, dirStr] = String(btn.dataset.plotMoveNode || '').split(':');
-      const { nextOutline, moved } = moveOutlineNode(outline, kind, id, Number(dirStr));
-      if (moved) {
-        actions.updateOutline(nextOutline, { undoLabel: '调整目录顺序' });
-      }
-    });
-  });
-
-  root.querySelectorAll('[data-plot-del-node]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const [kind, id] = String(btn.dataset.plotDelNode || '').split(':');
-      const { nextOutline, removed } = deleteOutlineNode(outline, kind, id);
-      if (kind === 'chapter' && plotUi.selectedChapterId === id) {
-        plotUi.selectedChapterId = '';
-      }
-      actions.updateOutline(nextOutline, {
-        undoLabel: `删除「${removed?.title || '目录节点'}」`,
-        toast: `已移除「${removed?.title || '目录节点'}」`,
-        allowUndoToast: true
-      });
+      actions.openPlotScope?.(kind || 'overview', id);
     });
   });
 }
@@ -1198,6 +1491,15 @@ function readDraggedCardRef(e) {
 }
 
 function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, cardIndex) {
+  container.querySelectorAll('[data-plot-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [kind, id = ''] = String(btn.dataset.plotNav || '').split(':');
+      plotUi.leftDrawerOpen = false;
+      plotUi.rightDrawerOpen = false;
+      actions.openPlotScope?.(kind || 'overview', id);
+    });
+  });
+
   container.querySelectorAll('[data-plot-open-left-drawer]').forEach((btn) => {
     btn.addEventListener('click', () => {
       plotUi.leftDrawerOpen = true;
@@ -1245,24 +1547,162 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
       const { nextOutline, part } = addPart(outline, { title: '第一部' });
       const volRes = addVolume(nextOutline, part.id, { title: '第一卷' });
       const chRes = addChapter(volRes.nextOutline, volRes.volume.id, { title: '第一章 · 开篇' });
+      plotUi.selectedKind = 'chapter';
+      plotUi.selectedPartId = part.id;
+      plotUi.selectedVolumeId = volRes.volume.id;
       plotUi.selectedChapterId = chRes.chapter.id;
       plotUi.activeSceneId = chRes.chapter.scenes[0]?.id || '';
-      actions.updateOutline(chRes.nextOutline, { undoLabel: '初始化卷章骨架', toast: '已创建「第一部 › 第一卷 › 第 1 章」' });
+      actions.updateOutline(chRes.nextOutline, {
+        undoLabel: '初始化卷章骨架',
+        toast: '已创建「第一部 › 第一卷 › 第 1 章」'
+      });
     });
   });
 
-  // 局部无闪烁过滤（保留输入框焦距）
-  container.querySelectorAll('[data-plot-tree-filter]').forEach((input) => {
-    input.addEventListener('input', (e) => {
-      plotUi.treeFilter = e.target.value;
-      const listEl = input.closest('.plot-tree-pane-inner')?.querySelector('#plot-tree-list');
-      if (listEl) {
-        listEl.innerHTML = renderTreeListMarkup(outline, plotUi);
-        bindTreeNodeEvents(listEl, state, actions, outline, plotUi);
+  // 节点行内创建表单（部 / 卷 / 章）
+  container.querySelectorAll('[data-plot-open-inline]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      plotUi.inlineAdd = {
+        kind: btn.dataset.plotOpenInline,
+        parentId: btn.dataset.parentId || null
+      };
+      actions.rerenderCurrentView();
+      setTimeout(() => {
+        container.querySelector('[data-plot-inline-form] input[name="title"]')?.focus();
+      }, 0);
+    });
+  });
+
+  container.querySelectorAll('[data-plot-cancel-inline]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      plotUi.inlineAdd = null;
+      actions.rerenderCurrentView();
+    });
+  });
+
+  container.querySelectorAll('[data-plot-inline-form]').forEach((form) => {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const title = form.querySelector('input[name="title"]')?.value?.trim();
+      if (!title || !plotUi.inlineAdd) return;
+      const spec = plotUi.inlineAdd;
+      plotUi.inlineAdd = null;
+
+      if (spec.kind === 'part') {
+        const { nextOutline, part } = addPart(outline, { title });
+        const withVol = addVolume(nextOutline, part.id, { title: '第一卷' });
+        plotUi.selectedKind = 'part';
+        plotUi.selectedPartId = part.id;
+        plotUi.selectedVolumeId = '';
+        plotUi.selectedChapterId = '';
+        actions.updateOutline(withVol.nextOutline, {
+          undoLabel: `新建部「${title}」`,
+          toast: `已新建「${part.title}」`
+        });
+      } else if (spec.kind === 'volume') {
+        const { nextOutline, volume } = addVolume(outline, spec.parentId, { title });
+        plotUi.selectedKind = 'volume';
+        plotUi.selectedPartId = spec.parentId;
+        plotUi.selectedVolumeId = volume.id;
+        plotUi.selectedChapterId = '';
+        actions.updateOutline(nextOutline, {
+          undoLabel: `新建卷「${title}」`,
+          toast: `已新建「${volume.title}」`
+        });
+      } else if (spec.kind === 'chapter') {
+        const volFound = findOutlineNode(outline, 'volume', spec.parentId);
+        const { nextOutline, chapter } = addChapter(outline, spec.parentId, { title });
+        plotUi.selectedKind = 'chapter';
+        plotUi.selectedPartId = volFound?.part?.id || '';
+        plotUi.selectedVolumeId = spec.parentId;
+        plotUi.selectedChapterId = chapter.id;
+        plotUi.activeSceneId = chapter.scenes[0]?.id || '';
+        actions.updateOutline(nextOutline, {
+          undoLabel: `新建章节「${title}」`,
+          toast: `已新建第 ${chapter.number} 章「${chapter.title}」`
+        });
       }
     });
   });
 
+  // 部 / 卷字段原地编辑（无刷新闪烁，并同步左侧侧栏文本）
+  container.querySelectorAll('[data-plot-node-field]').forEach((el) => {
+    el.addEventListener('input', (e) => {
+      const [kind, id, field] = String(el.dataset.plotNodeField || '').split(':');
+      const found = findOutlineNode(outline, kind, id);
+      const target = kind === 'part' ? found?.part : kind === 'volume' ? found?.volume : null;
+      if (!target) return;
+      target[field] = e.target.value;
+      if (field === 'title') {
+        const sideSelector =
+          kind === 'part'
+            ? `[data-sidebar-select-part="${CSS.escape(id)}"] .splot-label`
+            : `[data-sidebar-select-vol$=":${CSS.escape(id)}"] .splot-label`;
+        const sideLabel = document.querySelector(sideSelector);
+        if (sideLabel) sideLabel.textContent = target.title || '(未命名)';
+      }
+      actions.saveOutlineQuiet?.();
+    });
+  });
+
+  // 上下移与删除（部 / 卷 / 章）
+  container.querySelectorAll('[data-plot-move-node]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [kind, id, dirStr] = String(btn.dataset.plotMoveNode || '').split(':');
+      const { nextOutline, moved } = moveOutlineNode(outline, kind, id, Number(dirStr));
+      if (moved) actions.updateOutline(nextOutline, { undoLabel: '调整目录顺序' });
+    });
+  });
+
+  container.querySelectorAll('[data-plot-del-node]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [kind, id] = String(btn.dataset.plotDelNode || '').split(':');
+      const beforeFound = findOutlineNode(outline, kind, id);
+      const { nextOutline, removed } = deleteOutlineNode(outline, kind, id);
+
+      if (kind === 'part' && plotUi.selectedPartId === id) {
+        plotUi.selectedKind = 'overview';
+        plotUi.selectedPartId = '';
+        plotUi.selectedVolumeId = '';
+        plotUi.selectedChapterId = '';
+      } else if (kind === 'volume' && plotUi.selectedVolumeId === id) {
+        plotUi.selectedKind = beforeFound?.part ? 'part' : 'overview';
+        plotUi.selectedPartId = beforeFound?.part?.id || '';
+        plotUi.selectedVolumeId = '';
+        plotUi.selectedChapterId = '';
+      } else if (kind === 'chapter' && plotUi.selectedChapterId === id) {
+        plotUi.selectedKind = beforeFound?.volume ? 'volume' : 'overview';
+        plotUi.selectedPartId = beforeFound?.part?.id || '';
+        plotUi.selectedVolumeId = beforeFound?.volume?.id || '';
+        plotUi.selectedChapterId = '';
+        plotUi.activeSceneId = '';
+      }
+
+      actions.updateOutline(nextOutline, {
+        undoLabel: `删除「${removed?.title || '目录节点'}」`,
+        toast: `已移除「${removed?.title || '目录节点'}」`,
+        allowUndoToast: true
+      });
+    });
+  });
+
+  // 移动端目录抽屉事件
+  container.querySelectorAll('[data-plot-tree-filter]').forEach((input) => {
+    input.addEventListener('input', (e) => {
+      plotUi.treeFilter = e.target.value;
+      const listEl = input.closest('.plot-tree-pane-inner')?.querySelector('#plot-drawer-tree-list');
+      if (listEl) {
+        listEl.innerHTML = renderTreeListMarkup(outline, plotUi);
+        bindDrawerTreeEvents(listEl, outline, plotUi, actions);
+      }
+    });
+  });
+  const drawerTreeEl = container.querySelector('#plot-drawer-tree-list');
+  if (drawerTreeEl) {
+    bindDrawerTreeEvents(drawerTreeEl, outline, plotUi, actions);
+  }
+
+  // 右侧卡片池过滤与拖拽
   container.querySelectorAll('[data-plot-pool-query]').forEach((input) => {
     input.addEventListener('input', (e) => {
       plotUi.poolQuery = e.target.value;
@@ -1288,10 +1728,9 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
     });
   });
 
-  bindTreeNodeEvents(container, state, actions, outline, plotUi);
   bindPoolDragAndClick(container, state, actions, plotUi, outline, ctx);
 
-  if (!ctx?.chapter) return;
+  if (ctx.mode !== 'chapter' || !ctx.chapter) return;
   const ch = ctx.chapter;
 
   const refreshLiveTabooDom = () => {
@@ -1310,7 +1749,10 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
 
   container.querySelector('[data-plot-ch-status]')?.addEventListener('change', (e) => {
     const { nextOutline } = updateOutlineNode(outline, 'chapter', ch.id, { status: e.target.value });
-    actions.updateOutline(nextOutline, { undoLabel: '修改章节状态', toast: `章节状态已切换为「${e.target.value}」` });
+    actions.updateOutline(nextOutline, {
+      undoLabel: '修改章节状态',
+      toast: `章节状态已切换为「${e.target.value}」`
+    });
   });
 
   container.querySelector('[data-plot-ch-number]')?.addEventListener('change', (e) => {
@@ -1325,8 +1767,8 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
       ch[field] = e.target.value;
       ch.updatedAt = new Date().toISOString();
       if (field === 'title') {
-        const treeBtn = container.querySelector(`[data-plot-select-chapter="${CSS.escape(ch.id)}"] .plot-chap-title`);
-        if (treeBtn) treeBtn.textContent = `第${ch.number}章 · ${ch.title || '(未命名)'}`;
+        const sideLabel = document.querySelector(`[data-sidebar-select-chap="${CSS.escape(ch.id)}"] .splot-label`);
+        if (sideLabel) sideLabel.textContent = `第${ch.number}章 · ${ch.title || '(未命名)'}`;
       }
       refreshLiveTabooDom();
       actions.saveOutlineQuiet?.();
@@ -1343,7 +1785,6 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
     actions.setView('beats');
   });
 
-  // 拖放区：整章卡槽
   const dropZone = container.querySelector('[data-chapter-dropzone]');
   if (dropZone) {
     dropZone.addEventListener('dragover', (e) => {
@@ -1358,12 +1799,14 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
       if (ref) {
         const { nextOutline } = upsertChapterCardSlot(outline, ch.id, ref);
         const cardTitle = cardIndex.get(ref.cardId)?.title || '卡片';
-        actions.updateOutline(nextOutline, { undoLabel: `放入「${cardTitle}」`, toast: `已将「${cardTitle}」放入本章` });
+        actions.updateOutline(nextOutline, {
+          undoLabel: `放入「${cardTitle}」`,
+          toast: `已将「${cardTitle}」放入本章`
+        });
       }
     });
   }
 
-  // 卡槽操作：备注、伏笔埋收、移出
   container.querySelectorAll('[data-plot-slot-note]').forEach((el) => {
     el.addEventListener('input', (e) => {
       const slot = ch.cardSlots.find((s) => s.cardId === el.dataset.plotSlotNote);
@@ -1383,7 +1826,10 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
         cardId: el.dataset.plotSlotClueAction,
         clueAction: e.target.value
       });
-      actions.updateOutline(nextOutline, { undoLabel: '调整伏笔在本章动作', toast: '已更新该伏笔在本章的埋/收角色' });
+      actions.updateOutline(nextOutline, {
+        undoLabel: '调整伏笔在本章动作',
+        toast: '已更新该伏笔在本章的埋/收角色'
+      });
     });
   });
 
@@ -1396,11 +1842,12 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
     });
   });
 
-  // 场景操作：新增、聚焦、拖放、编辑、上下移、删场、选卡
-  container.querySelector('[data-plot-add-scene]')?.addEventListener('click', () => {
-    const { nextOutline, scene } = addChapterScene(outline, ch.id);
-    plotUi.activeSceneId = scene.id;
-    actions.updateOutline(nextOutline, { undoLabel: '添加剧情场景' });
+  container.querySelectorAll('[data-plot-new-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const { nextOutline, scene } = addChapterScene(outline, ch.id);
+      plotUi.activeSceneId = scene.id;
+      actions.updateOutline(nextOutline, { undoLabel: '添加剧情场景' });
+    });
   });
 
   container.querySelectorAll('[data-plot-focus-scene]').forEach((el) => {

@@ -7295,8 +7295,8 @@ summary,
 
 .plot-studio-grid {
   display: grid;
-  grid-template-columns: 256px minmax(0, 1fr) 280px;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) 292px;
+  gap: 16px;
   align-items: start;
   min-width: 0;
 }
@@ -8393,7 +8393,7 @@ summary,
   height: 100%;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1040px) {
   .plot-mobile-subbar {
     display: flex;
   }
@@ -8413,11 +8413,423 @@ summary,
 }
 
 @media (max-width: 720px) {
-  .plot-wrap-two-col {
+  .plot-wrap-two-col,
+  .plot-vol-grid,
+  .plot-vol-grid.is-two-col {
     grid-template-columns: 1fr;
   }
 
   .plot-card {
     padding: 12px;
   }
+}
+
+/* -------- 侧栏独立「卷章剧情台」部-卷-章树 & 四级层级视图 -------- */
+
+.sidebar-plot-tree {
+  padding-top: 2px;
+}
+
+.splot-tree-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.splot-overview-btn {
+  margin-bottom: 2px;
+}
+
+.splot-empty-btn {
+  width: 100%;
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--ink-muted);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.splot-empty-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.splot-node {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.splot-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.splot-caret-btn {
+  width: 20px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-subtle);
+  font-size: 11px;
+  line-height: 1;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.splot-caret-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.splot-select-btn,
+.splot-chap-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-body);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.splot-select-btn:hover,
+.splot-chap-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.splot-select-btn[aria-current='page'],
+.splot-chap-btn[aria-current='page'] {
+  background: var(--nav-active);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.splot-children {
+  margin-left: 11px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.splot-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.splot-empty-note {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--ink-subtle);
+}
+
+.splot-level-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+}
+
+.splot-level-tag.is-part {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.splot-level-tag.is-vol {
+  background: var(--tone-locked-soft);
+  color: var(--tone-locked-ink);
+  border-color: transparent;
+}
+
+.splot-level-tag.is-chap {
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+}
+
+.plot-stage-wide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.plot-level-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+.plot-crumb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--ink-body);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.plot-crumb-btn:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+.plot-crumb-current-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.plot-sibling-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plot-inline-create-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.plot-inline-create-bar.is-sub {
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+}
+
+.plot-inline-create-bar .input-control {
+  flex: 1;
+  min-width: 180px;
+  height: 34px;
+}
+
+.plot-part-stack,
+.plot-chap-deck-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.plot-part-overview-card,
+.plot-level-header-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.plot-part-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.plot-part-card-title-group,
+.plot-level-title-input-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.plot-level-title-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.plot-level-title-btn:hover {
+  color: var(--accent);
+}
+
+.plot-level-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plot-level-summary,
+.plot-vol-summary,
+.plot-chap-deck-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-body);
+}
+
+.plot-vol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.plot-vol-grid.is-two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.plot-vol-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plot-vol-card.plot-card {
+  background: var(--surface);
+  padding: 14px;
+}
+
+.plot-vol-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plot-vol-title-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.plot-vol-title-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.plot-vol-title-btn:hover {
+  color: var(--accent);
+}
+
+.plot-vol-mini-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.plot-chap-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.plot-overview-chap-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-body);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease;
+}
+
+.plot-overview-chap-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.plot-pill-meta {
+  font-size: 11px;
+  color: var(--ink-subtle);
+}
+
+.plot-chap-deck-row {
+  padding: 14px 16px;
+}
+
+.plot-chap-deck-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plot-chap-deck-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plot-chap-deck-title-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.plot-chap-deck-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }

@@ -172,6 +172,37 @@
           </div>
         </nav>
 
+        <nav class="sidebar-group sidebar-collapsible-group" aria-label="卷章剧情台">
+          <button
+            type="button"
+            class="sidebar-section-toggle"
+            id="toggle-sidebar-plot"
+            data-sidebar-section="plot"
+            aria-expanded="false"
+            aria-controls="sidebar-plot-panel"
+          >
+            <span class="sidebar-section-left">
+              <svg class="sidebar-section-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 3.25h4.2c1 0 1.8.8 1.8 1.8v8.2c0-.8-.7-1.45-1.5-1.45H2.5v-8.55z" />
+                <path d="M13.5 3.25H9.3c-1 0-1.8.8-1.8 1.8v8.2c0-.8.7-1.45 1.5-1.45h4.5v-8.55z" />
+              </svg>
+              <span class="sidebar-section-title">卷章剧情台</span>
+              <span class="section-active-dot" aria-hidden="true"></span>
+            </span>
+            <span class="sidebar-section-right">
+              <span class="sidebar-section-meta tabular-nums" id="sidebar-plot-summary">部·卷·章</span>
+              <svg class="sidebar-section-chevron" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5.25 3.5L8.75 7l-3.5 3.5" />
+              </svg>
+            </span>
+          </button>
+          <div class="sidebar-collapse" id="sidebar-plot-panel" inert>
+            <div class="sidebar-collapse-inner">
+              <div id="sidebar-plot-tree" class="sidebar-plot-tree"></div>
+            </div>
+          </div>
+        </nav>
+
         <nav class="sidebar-group sidebar-collapsible-group" aria-label="视图">
           <button
             type="button"
@@ -192,7 +223,7 @@
               <span class="section-active-dot" aria-hidden="true"></span>
             </span>
             <span class="sidebar-section-right">
-              <span class="sidebar-section-meta tabular-nums" id="sidebar-views-summary">5 项</span>
+              <span class="sidebar-section-meta tabular-nums" id="sidebar-views-summary">4 项</span>
               <svg class="sidebar-section-chevron" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5.25 3.5L8.75 7l-3.5 3.5" />
               </svg>
@@ -201,7 +232,6 @@
           <div class="sidebar-collapse" id="sidebar-views-panel" inert>
             <div class="sidebar-collapse-inner">
               <div id="sidebar-views" class="sidebar-list sidebar-sublist">
-                <button type="button" class="nav-item" data-view="plot">卷章剧情台</button>
                 <button type="button" class="nav-item" data-view="beats">双轨排章板</button>
                 <button type="button" class="nav-item" data-view="matrix">势力×阵营矩阵</button>
                 <button type="button" class="nav-item" data-view="graph">关系图谱</button>

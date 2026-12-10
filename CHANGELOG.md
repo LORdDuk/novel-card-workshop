@@ -2,6 +2,12 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.7.1 — 卷章剧情台独立顶级模块与部/卷/章四级架构拆分（2026-12-10）
+- **侧栏独立一级模块（[index.html](./public/index.html)、[app.js](./public/js/app.js)）**：
+  - 将「卷章剧情台」从「视图」抽离为与「卡片」「视图」平级的独立折叠模块（「视图」恢复精简 4 项），并在侧边栏直接按 **部 → 卷 → 章** 带层级标签缩进展示，点击直达对应层级。
+- **专职 4 级画布与宽敞双栏构建台（[plot-studio.js](./public/js/views/plot-studio.js)、[workshop.css](./public/styles/workshop.css)）**：
+  - 新增 **卷章总览 / 单部视图 / 单卷视图 / 单章构建台** 四级专属视图；单章编辑模式释放左侧栏宽度，采用更宽敞的「本章卡槽与分场剧情 + 右侧卡片池」双栏布局。
+
 ## v2.7.0 — 卷章剧情台（部 → 卷 → 章目录树 + 分场景剧情编排台 + Agent 卷章扩展）（2026-12-10）
 - **同构「部 → 卷 → 章」结构与多端持久化（[outline.js](./public/js/core/outline.js)、[outline.mjs](./lib/outline.mjs)、[projects.js](./public/js/core/projects.js)、[workspace-store.mjs](./lib/workspace-store.mjs)）**：
   - 新增项目级 `outline`（`Part → Volume → Chapter → CardSlots & Scenes`），与 `cards` / `dictionary` 一同随本地 `localStorage`、整本导出导入包与 Cloudflare D1/KV 静态加密载荷无缝同步（零 D1 表迁移破坏）。
