@@ -8857,3 +8857,83 @@ summary,
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.storage-alert-banner {
+  max-width: var(--content-max);
+  margin: 0 auto 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, #b45309 36%, var(--border));
+  background: color-mix(in srgb, #f59e0b 10%, var(--surface));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.storage-alert-banner.is-critical {
+  border-color: color-mix(in srgb, var(--danger) 48%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+}
+
+.storage-alert-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+
+.storage-alert-copy strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.storage-alert-copy span {
+  font-size: 12px;
+  color: var(--ink-body);
+  line-height: 1.45;
+}
+
+.storage-alert-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.export-option-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  cursor: pointer;
+}
+
+.export-option-box.is-disabled {
+  opacity: 0.72;
+  cursor: default;
+}
+
+.export-option-box input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.export-option-box strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+  margin-bottom: 3px;
+}
+
+.export-option-hint {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.5;
+}

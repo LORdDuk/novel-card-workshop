@@ -52,13 +52,31 @@ function safeGet(storage, key) {
   }
 }
 
+function isQuotaError(err) {
+  const name = String(err?.name || '');
+  const code = Number(err?.code);
+  const msg = String(err?.message || '');
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014 ||
+    /quota|exceeded|storage/i.test(msg)
+  );
+}
+
 function safeSet(storage, key, val) {
   const s = resolveStorage(storage);
-  if (!s) return;
+  if (!s) return { ok: true, skipped: true };
   try {
     s.setItem(key, val);
-  } catch {
-    // 忽略配额或隐私模式异常
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err?.message || '浏览器本地存储写入失败（空间可能已满）'
+    };
   }
 }
 
@@ -125,7 +143,7 @@ export function loadProjects(storage) {
 }
 
 export function saveProjects(projects, storage) {
-  safeSet(storage, PROJECTS_INDEX_KEY, JSON.stringify(projects));
+  return safeSet(storage, PROJECTS_INDEX_KEY, JSON.stringify(projects));
 }
 
 export function initProjectRegistry(baseSnapshot = null, storage) {
@@ -249,7 +267,7 @@ export function loadProjectData(project, fallbackSnapshot = null, storage) {
 }
 
 export function saveProjectData(projectId, cards, dictionary, storageOrOutline, outlineOrStorage) {
-  if (!projectId) return;
+  if (!projectId) return { ok: false, quotaExceeded: false, error: '缺少项目 ID' };
   const looksLikeOutline = (val) =>
     Boolean(val && typeof val === 'object' && !Array.isArray(val) && Array.isArray(val.parts));
 
@@ -263,18 +281,30 @@ export function saveProjectData(projectId, cards, dictionary, storageOrOutline, 
     outline = looksLikeOutline(outlineOrStorage) ? outlineOrStorage : undefined;
   }
 
-  safeSet(storage, projectCardsKey(projectId), JSON.stringify(cloneCardsMap(cards || {})));
-  safeSet(storage, projectDictKey(projectId), JSON.stringify(normalizeDictionary(dictionary || {})));
+  const results = [
+    safeSet(storage, projectCardsKey(projectId), JSON.stringify(cloneCardsMap(cards || {}))),
+    safeSet(storage, projectDictKey(projectId), JSON.stringify(normalizeDictionary(dictionary || {})))
+  ];
   if (outline !== undefined) {
-    safeSet(storage, projectOutlineKey(projectId), JSON.stringify(normalizeOutline(outline)));
+    results.push(safeSet(storage, projectOutlineKey(projectId), JSON.stringify(normalizeOutline(outline))));
   }
 
   const projects = loadProjects(storage);
   const idx = projects.findIndex((p) => p.id === projectId);
   if (idx !== -1) {
     projects[idx] = { ...projects[idx], updatedAt: new Date().toISOString() };
-    saveProjects(projects, storage);
+    results.push(saveProjects(projects, storage));
   }
+
+  const failed = results.find((r) => r && r.ok === false);
+  if (failed) {
+    return {
+      ok: false,
+      quotaExceeded: results.some((r) => r && r.quotaExceeded),
+      error: failed.error || '浏览器本地存储已满，草稿未能落盘'
+    };
+  }
+  return { ok: true, quotaExceeded: false };
 }
 
 export function clearProjectOverlay(projectId, storage) {
@@ -371,10 +401,74 @@ export function getProjectStats(project, fallbackSnapshot = null, storage) {
   return { totalCards, charCount, facCount, beatCount, openClueCount };
 }
 
-export function buildProjectExportBundle(project, cards, dictionary, outline = null) {
+export function collectProjectMediaRefs(project, cards = {}) {
+  const refs = [];
+  const seen = new Set();
+  const pushRef = (mediaId, role, cardId = '', caption = '') => {
+    const id = String(mediaId || '').trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    refs.push({
+      mediaId: id,
+      role: String(role || 'gallery'),
+      cardId: String(cardId || ''),
+      caption: String(caption || '')
+    });
+  };
+
+  pushRef(project?.coverMediaId, 'book-cover', '', project?.title || '');
+  for (const t of CARD_TYPES) {
+    for (const card of Array.isArray(cards?.[t.key]) ? cards[t.key] : []) {
+      if (!card || typeof card !== 'object') continue;
+      pushRef(card.coverMediaId, 'card-cover', card.id, card.title || '');
+      if (Array.isArray(card.gallery)) {
+        for (const item of card.gallery) {
+          pushRef(item?.id, 'gallery', card.id, item?.caption || card.title || '');
+        }
+      }
+    }
+  }
+  return refs;
+}
+
+export function rewriteProjectMediaIds(project = {}, cards = {}, idMap = null) {
+  const lookup = (oldId) => {
+    const clean = String(oldId || '').trim();
+    if (!clean || !idMap) return clean;
+    if (idMap instanceof Map) return idMap.get(clean) || clean;
+    if (typeof idMap === 'object') return idMap[clean] || clean;
+    return clean;
+  };
+
+  const nextProject = {
+    ...(project && typeof project === 'object' ? project : {}),
+    coverMediaId: lookup(project?.coverMediaId)
+  };
+
+  const nextCards = cloneCardsMap(cards || {});
+  for (const t of CARD_TYPES) {
+    for (const card of nextCards[t.key] || []) {
+      if (!card || typeof card !== 'object') continue;
+      if (card.coverMediaId) {
+        card.coverMediaId = lookup(card.coverMediaId);
+      }
+      if (Array.isArray(card.gallery)) {
+        card.gallery = card.gallery.map((item) =>
+          item && typeof item === 'object' && item.id
+            ? { ...item, id: lookup(item.id) }
+            : item
+        );
+      }
+    }
+  }
+  return { project: nextProject, cards: nextCards };
+}
+
+export function buildProjectExportBundle(project, cards, dictionary, outline = null, mediaAssets = null) {
+  const embeddedMedia = Array.isArray(mediaAssets) ? mediaAssets.filter((m) => m && m.id && m.dataBase64) : [];
   return {
     format: 'ha-card-workshop-project',
-    version: 2,
+    version: embeddedMedia.length > 0 ? 3 : 2,
     exportedAt: new Date().toISOString(),
     project: {
       title: project?.title || '未命名项目',
@@ -384,11 +478,12 @@ export function buildProjectExportBundle(project, cards, dictionary, outline = n
     },
     dictionary: normalizeDictionary(dictionary),
     outline: normalizeOutline(outline),
-    cards: cloneCardsMap(cards || {})
+    cards: cloneCardsMap(cards || {}),
+    ...(embeddedMedia.length > 0 ? { media: embeddedMedia } : {})
   };
 }
 
-export function importProjectFromBundle(rawJson, storage) {
+export function parseProjectExportBundle(rawJson) {
   let bundle = rawJson;
   if (typeof rawJson === 'string') {
     try {
@@ -421,14 +516,44 @@ export function importProjectFromBundle(rawJson, storage) {
   const seal = String(rawMeta.seal || '').trim().slice(0, 2);
   const subtitle = String(rawMeta.subtitle || '导入的独立书目').trim();
   const coverMediaId = String(rawMeta.coverMediaId || '').trim();
-
   const cards = cloneCardsMap(bundle.cards);
   const dictionary = normalizeDictionary(bundle.dictionary || {});
   const outline = normalizeOutline(bundle.outline || null);
-  const totalCards = CARD_TYPES.reduce((sum, t) => sum + (cards[t.key]?.length || 0), 0);
+  const mediaAssets = Array.isArray(bundle.media)
+    ? bundle.media.filter((m) => m && typeof m === 'object' && m.id && m.dataBase64)
+    : [];
 
-  const project = createProject({ title, seal, subtitle, coverMediaId }, storage);
-  saveProjectData(project.id, cloneValue(cards), dictionary, storage, outline);
+  return {
+    bundle,
+    meta: { title, seal, subtitle, coverMediaId },
+    cards,
+    dictionary,
+    outline,
+    mediaAssets,
+    mediaRefs: collectProjectMediaRefs({ title, coverMediaId }, cards)
+  };
+}
+
+export function importProjectFromBundle(rawJson, storage, { mediaIdMap = null } = {}) {
+  const parsed = parseProjectExportBundle(rawJson);
+  const rewritten = mediaIdMap
+    ? rewriteProjectMediaIds(parsed.meta, parsed.cards, mediaIdMap)
+    : { project: parsed.meta, cards: parsed.cards };
+
+  const totalCards = CARD_TYPES.reduce((sum, t) => sum + (rewritten.cards[t.key]?.length || 0), 0);
+  const project = createProject(
+    {
+      title: rewritten.project.title,
+      seal: rewritten.project.seal,
+      subtitle: rewritten.project.subtitle,
+      coverMediaId: rewritten.project.coverMediaId
+    },
+    storage
+  );
+  const saveRes = saveProjectData(project.id, cloneValue(rewritten.cards), parsed.dictionary, storage, parsed.outline);
+  if (saveRes && saveRes.ok === false) {
+    throw new Error(saveRes.error || '导入保存失败：本地存储空间不足');
+  }
 
   return { project, totalCards };
 }
@@ -465,37 +590,64 @@ export function markLocalWorkspaceDirty(dirty = true, storage) {
  */
 export function exportFullWorkspace(
   storage,
-  { activeProjectId = null, baseSnapshot = null, liveNotionMode = false } = {}
+  {
+    activeProjectId = null,
+    baseSnapshot = null,
+    liveNotionMode = false,
+    memoryProjects = null,
+    memoryProjectData = null
+  } = {}
 ) {
-  let projects = loadProjects(storage);
+  let projects =
+    Array.isArray(memoryProjects) && memoryProjects.length > 0
+      ? cloneValue(memoryProjects)
+          .filter((p) => p && typeof p === 'object' && p.id)
+          .map((p) => ({
+            ...p,
+            title: formatBookTitle(p.title) || '《未命名新作》',
+            coverMediaId: String(p.coverMediaId || '').trim()
+          }))
+      : loadProjects(storage);
   if (projects.length === 0) {
     projects = initProjectRegistry(baseSnapshot, storage);
   }
-  const resolvedActiveId = getActiveProjectId(projects, activeProjectId, storage);
+  const resolvedActiveId =
+    activeProjectId && projects.some((p) => p.id === activeProjectId)
+      ? activeProjectId
+      : getActiveProjectId(projects, activeProjectId, storage);
 
   const projectData = {};
   const overrides = {};
 
   for (const proj of projects) {
-    const rawCards = parseJsonSafe(safeGet(storage, projectCardsKey(proj.id)));
-    const rawDict = parseJsonSafe(safeGet(storage, projectDictKey(proj.id)));
-    const rawOutline = parseJsonSafe(safeGet(storage, projectOutlineKey(proj.id)));
-    const hasOverlay = Boolean(
-      (rawCards && typeof rawCards === 'object' && !Array.isArray(rawCards)) ||
-        (rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict)) ||
-        (rawOutline && typeof rawOutline === 'object' && Array.isArray(rawOutline.parts))
-    );
-
-    if (liveNotionMode && proj.source === 'primary' && !hasOverlay) {
-      projectData[proj.id] = null;
-    } else {
-      const fallback = proj.source === 'primary' ? baseSnapshot : null;
-      const loaded = loadProjectData(proj, fallback, storage);
+    const memEntry = memoryProjectData && typeof memoryProjectData === 'object' ? memoryProjectData[proj.id] : undefined;
+    if (memEntry && typeof memEntry === 'object' && memEntry.cards) {
       projectData[proj.id] = {
-        cards: loaded.cards,
-        dictionary: loaded.dictionary,
-        outline: loaded.outline
+        cards: cloneCardsMap(memEntry.cards),
+        dictionary: normalizeDictionary(memEntry.dictionary || {}),
+        outline: normalizeOutline(memEntry.outline || null)
       };
+    } else {
+      const rawCards = parseJsonSafe(safeGet(storage, projectCardsKey(proj.id)));
+      const rawDict = parseJsonSafe(safeGet(storage, projectDictKey(proj.id)));
+      const rawOutline = parseJsonSafe(safeGet(storage, projectOutlineKey(proj.id)));
+      const hasOverlay = Boolean(
+        (rawCards && typeof rawCards === 'object' && !Array.isArray(rawCards)) ||
+          (rawDict && typeof rawDict === 'object' && !Array.isArray(rawDict)) ||
+          (rawOutline && typeof rawOutline === 'object' && Array.isArray(rawOutline.parts))
+      );
+
+      if (liveNotionMode && proj.source === 'primary' && !hasOverlay) {
+        projectData[proj.id] = null;
+      } else {
+        const fallback = proj.source === 'primary' ? baseSnapshot : null;
+        const loaded = loadProjectData(proj, fallback, storage);
+        projectData[proj.id] = {
+          cards: loaded.cards,
+          dictionary: loaded.dictionary,
+          outline: loaded.outline
+        };
+      }
     }
 
     const rawOverride = parseJsonSafe(safeGet(storage, projectAppearanceKey(proj.id)));

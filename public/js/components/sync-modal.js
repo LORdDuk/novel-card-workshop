@@ -616,3 +616,63 @@ export function openProjectModal({ mode = 'create', project = null, mediaEnabled
     closeModal();
   });
 }
+
+export function openExportProjectModal({
+  project,
+  totalCards = 0,
+  mediaCount = 0,
+  mediaEnabled = false,
+  demoMode = false,
+  onConfirmExport
+}) {
+  const { bodyEl, footEl } = setupModalShell('导出整本备份');
+  const canEmbedImages = mediaEnabled && mediaCount > 0 && !demoMode;
+
+  bodyEl.innerHTML = `
+    <div class="sync-intro">
+      将导出书目「<strong>${escapeHtml(project?.title || '未命名项目')}</strong>」的完整卡片、界域词典与卷章大纲（当前共 <strong>${totalCards}</strong> 张卡片${mediaCount > 0 ? `，引用 <strong>${mediaCount}</strong> 张图片` : ''}）。
+    </div>
+    <label class="export-option-box${canEmbedImages ? '' : ' is-disabled'}" for="export-include-media">
+      <input
+        type="checkbox"
+        id="export-include-media"
+        ${canEmbedImages ? 'checked' : ''}
+        ${canEmbedImages ? '' : 'disabled'}
+      />
+      <span>
+        <strong>附带本书图片（完整迁移包 v3）</strong>
+        <span class="export-option-hint">
+          ${
+            canEmbedImages
+              ? '推荐勾选：将本书封面、人物立绘与图库打包内嵌进备份 JSON，跨设备恢复或删原书后图片也不会失效。'
+              : mediaCount === 0
+                ? '本书当前未引用任何图片，将直接导出轻量级 JSON 备份。'
+                : '当前环境未启用云端/本地图片库，将仅导出卡片、词典与大纲结构。'
+          }
+        </span>
+      </span>
+    </label>
+  `;
+
+  footEl.innerHTML = `
+    <div class="modal-foot-right">
+      <button type="button" class="btn btn-sm" id="btn-cancel-export-proj">取消</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-confirm-export-project">导出备份文件</button>
+    </div>
+  `;
+
+  document.getElementById('btn-cancel-export-proj').onclick = closeModal;
+  const confirmBtn = document.getElementById('btn-confirm-export-project');
+  confirmBtn.onclick = async () => {
+    const includeMedia = Boolean(document.getElementById('export-include-media')?.checked);
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = includeMedia ? '正在打包图片…' : '正在导出…';
+    try {
+      await onConfirmExport?.({ includeMedia });
+      closeModal();
+    } catch {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = '重试导出';
+    }
+  };
+}

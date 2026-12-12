@@ -687,37 +687,117 @@ export function toggleSceneCardRef(outline, chapterId, sceneId, { typeKey, cardI
 export function pruneOutlineCardRefs(outline, typeKey, cardId) {
   const cleanCardId = cleanStr(cardId);
   const nextOutline = normalizeOutline(outline);
-  if (!cleanCardId) return { nextOutline, removedCount: 0 };
+  if (!cleanCardId) return { nextOutline, removedCount: 0, removedEntries: [] };
 
   let removedCount = 0;
+  const removedEntries = [];
   for (const part of nextOutline.parts) {
     for (const volume of part.volumes) {
       for (const ch of volume.chapters) {
         if (typeKey === 'beat' && ch.linkedBeatId === cleanCardId) {
           ch.linkedBeatId = '';
           removedCount += 1;
+          removedEntries.push({ kind: 'linkedBeat', chapterId: ch.id, value: cleanCardId });
         }
-        const prevSlots = ch.cardSlots.length;
-        ch.cardSlots = ch.cardSlots.filter((s) => s.cardId !== cleanCardId);
-        if (ch.cardSlots.length !== prevSlots) {
-          removedCount += prevSlots - ch.cardSlots.length;
-        }
+        const remainingSlots = [];
+        ch.cardSlots.forEach((slot, idx) => {
+          if (slot.cardId === cleanCardId) {
+            removedCount += 1;
+            removedEntries.push({
+              kind: 'cardSlot',
+              chapterId: ch.id,
+              index: idx,
+              slot: { ...slot }
+            });
+          } else {
+            remainingSlots.push(slot);
+          }
+        });
+        ch.cardSlots = remainingSlots;
+
         for (const sc of ch.scenes) {
           if (typeKey === 'loc' && sc.locationId === cleanCardId) {
             sc.locationId = '';
             removedCount += 1;
+            removedEntries.push({
+              kind: 'sceneLocation',
+              chapterId: ch.id,
+              sceneId: sc.id,
+              value: cleanCardId
+            });
           }
-          const prevRefs = sc.cardRefs.length;
-          sc.cardRefs = sc.cardRefs.filter((r) => r.cardId !== cleanCardId);
-          if (sc.cardRefs.length !== prevRefs) {
-            removedCount += prevRefs - sc.cardRefs.length;
-          }
+          const remainingRefs = [];
+          sc.cardRefs.forEach((ref, idx) => {
+            if (ref.cardId === cleanCardId) {
+              removedCount += 1;
+              removedEntries.push({
+                kind: 'sceneRef',
+                chapterId: ch.id,
+                sceneId: sc.id,
+                index: idx,
+                ref: { ...ref }
+              });
+            } else {
+              remainingRefs.push(ref);
+            }
+          });
+          sc.cardRefs = remainingRefs;
         }
       }
     }
   }
 
-  return { nextOutline, removedCount };
+  return { nextOutline, removedCount, removedEntries };
+}
+
+/**
+ * 精准恢复删除卡片时被清理的卷章大纲引用（卡槽、场景出场、地点、节拍联动）
+ */
+export function restoreOutlineCardRefs(outline, removedEntries = []) {
+  const nextOutline = normalizeOutline(outline);
+  if (!Array.isArray(removedEntries) || removedEntries.length === 0) return nextOutline;
+
+  const findChapter = (chapterId) => {
+    for (const part of nextOutline.parts) {
+      for (const volume of part.volumes) {
+        const ch = volume.chapters.find((c) => c.id === chapterId);
+        if (ch) return ch;
+      }
+    }
+    return null;
+  };
+
+  for (const entry of removedEntries) {
+    const ch = findChapter(entry?.chapterId);
+    if (!ch) continue;
+    if (entry.kind === 'linkedBeat' && !ch.linkedBeatId) {
+      ch.linkedBeatId = entry.value || '';
+    } else if (entry.kind === 'cardSlot' && entry.slot?.cardId) {
+      if (!ch.cardSlots.some((s) => s.cardId === entry.slot.cardId)) {
+        const idx = Number(entry.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx <= ch.cardSlots.length) {
+          ch.cardSlots.splice(idx, 0, { ...entry.slot });
+        } else {
+          ch.cardSlots.push({ ...entry.slot });
+        }
+      }
+    } else if (entry.kind === 'sceneLocation') {
+      const sc = ch.scenes.find((s) => s.id === entry.sceneId);
+      if (sc && !sc.locationId) sc.locationId = entry.value || '';
+    } else if (entry.kind === 'sceneRef' && entry.ref?.cardId) {
+      const sc = ch.scenes.find((s) => s.id === entry.sceneId);
+      if (sc && !sc.cardRefs.some((r) => r.cardId === entry.ref.cardId)) {
+        const idx = Number(entry.index);
+        if (Number.isInteger(idx) && idx >= 0 && idx <= sc.cardRefs.length) {
+          sc.cardRefs.splice(idx, 0, { ...entry.ref });
+        } else {
+          sc.cardRefs.push({ ...entry.ref });
+        }
+      }
+    }
+  }
+
+  return nextOutline;
 }
 
 function mapBeatDraftStatusToChapterStatus(draftStatus) {

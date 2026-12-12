@@ -9,6 +9,7 @@ function createMockD1Database() {
   const meta = new Map();
   const projects = new Map();
   const media = new Map();
+  const revisions = new Map();
   const stats = { projectUpserts: 0, globalAppearanceWrites: 0 };
 
   const makeStmt = (sql) => {
@@ -21,6 +22,19 @@ function createMockD1Database() {
       },
       async run() {
         if (s.startsWith('CREATE TABLE') || s.startsWith('CREATE INDEX')) {
+          return { success: true };
+        }
+        if (s.startsWith('INSERT INTO workshop_revisions')) {
+          const rev = Number(args[0]);
+          if (revisions.has(rev)) {
+            throw new Error(`UNIQUE constraint failed: workshop_revisions.rev (${rev})`);
+          }
+          revisions.set(rev, args[1]);
+          return { success: true };
+        }
+        if (s.startsWith('INSERT OR IGNORE INTO workshop_revisions')) {
+          const rev = Number(args[0]);
+          if (!revisions.has(rev)) revisions.set(rev, args[1]);
           return { success: true };
         }
         if (s.startsWith('INSERT INTO workshop_projects')) {
@@ -64,6 +78,11 @@ function createMockD1Database() {
             r2_key: args[9],
             created_at: args[10]
           });
+          return { success: true };
+        }
+        if (s.startsWith('UPDATE workshop_media SET project_id =')) {
+          const row = media.get(args[1]);
+          if (row) row.project_id = args[0];
           return { success: true };
         }
         if (s.startsWith('DELETE FROM workshop_media WHERE id =')) {
@@ -114,12 +133,29 @@ function createMockD1Database() {
     _meta: meta,
     _projects: projects,
     _media: media,
+    _revisions: revisions,
     _stats: stats,
     prepare: (sql) => makeStmt(sql),
     async batch(stmts) {
-      const out = [];
-      for (const st of stmts) out.push(await st.run());
-      return out;
+      const snapMeta = new Map(meta);
+      const snapProj = new Map(projects);
+      const snapMedia = new Map(media);
+      const snapRev = new Map(revisions);
+      try {
+        const out = [];
+        for (const st of stmts) out.push(await st.run());
+        return out;
+      } catch (err) {
+        meta.clear();
+        for (const [k, v] of snapMeta) meta.set(k, v);
+        projects.clear();
+        for (const [k, v] of snapProj) projects.set(k, v);
+        media.clear();
+        for (const [k, v] of snapMedia) media.set(k, v);
+        revisions.clear();
+        for (const [k, v] of snapRev) revisions.set(k, v);
+        throw err;
+      }
     }
   };
 }
@@ -506,7 +542,7 @@ describe('D1 multi-book workspace, lossless KV->D1 migration & private R2 media 
     assert.match(errJson.error, /R2 backend unavailable/);
   });
 
-  it('safely falls back to empty D1 workspace when legacy KV has corrupt JSON or tampered ciphertext', async () => {
+  it('refuses empty fallback & protects legacy KV when JSON is corrupt or ciphertext fails decryption', async () => {
     const kv = createMockKv();
     const db = createMockD1Database();
     const env = {
@@ -522,22 +558,43 @@ describe('D1 multi-book workspace, lossless KV->D1 migration & private R2 media 
       new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
       env
     );
-    assert.equal(resCorruptJson.status, 200);
+    assert.equal(resCorruptJson.status, 500);
     const json1 = await resCorruptJson.json();
-    assert.equal(json1.storage, 'cloudflare-d1');
-    assert.equal(json1.exists, false);
+    assert.equal(json1.corrupted, true);
+    assert.equal(json1.code, 'WORKSPACE_CORRUPTED');
 
-    await kv.put(
-      'workshop:workspace:v1',
-      JSON.stringify({ __enc: 'aes-256-gcm-v1', algo: 'aes-256-gcm', iv: 'AAAA', ct: 'BBBB' })
-    );
+    const tamperedEnvelope = JSON.stringify({
+      __enc: 'aes-256-gcm-v1',
+      algo: 'aes-256-gcm',
+      iv: 'AAAA',
+      ct: 'BBBB'
+    });
+    await kv.put('workshop:workspace:v1', tamperedEnvelope);
     const resTampered = await handleApiRequest(
       new Request('https://novel.example.com/api/workspace', { headers: { Cookie: cookie } }),
       env
     );
-    assert.equal(resTampered.status, 200);
+    assert.equal(resTampered.status, 500);
     const json2 = await resTampered.json();
-    assert.equal(json2.storage, 'cloudflare-d1');
-    assert.equal(json2.exists, false);
+    assert.equal(json2.corrupted, true);
+    assert.equal(json2.code, 'WORKSPACE_DECRYPT_FAILED');
+
+    const resOverwrite = await handleApiRequest(
+      new Request('https://novel.example.com/api/workspace', {
+        method: 'PUT',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedRevision: 0,
+          workspace: {
+            activeProjectId: 'proj_default',
+            projects: [{ id: 'proj_default', title: '《误覆盖测试》', source: 'primary' }],
+            projectData: {}
+          }
+        })
+      }),
+      env
+    );
+    assert.equal(resOverwrite.status, 500);
+    assert.equal(kv._map.get('workshop:workspace:v1'), tamperedEnvelope);
   });
 });

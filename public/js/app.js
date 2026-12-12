@@ -9,10 +9,12 @@ import {
   getOutlineStats,
   pruneOutlineCardRefs,
   pullBeatIntoChapter,
+  restoreOutlineCardRefs,
   seedOutlineFromBeats,
   syncChapterToBeat,
   updateOutlineNode
 } from './core/outline.js';
+import { createDebouncedProjectSaver } from './core/outline-persist.js';
 import {
   buildSyncPatch,
   cloneCardsMap,
@@ -21,13 +23,15 @@ import {
   deleteCardWithCascade,
   findReverseReferences,
   generateLocalCardId,
-  reorderBeats
+  reorderBeats,
+  restoreDeletedCardWithRefs
 } from './core/store.js';
 import {
   DEFAULT_PROJECT_ID,
   buildProjectExportBundle,
   clearAllWorkshopLocalStorage,
   clearProjectOverlay,
+  collectProjectMediaRefs,
   createProject,
   deleteProject,
   exportFullWorkspace,
@@ -42,6 +46,8 @@ import {
   loadProjectData,
   loadProjects,
   markLocalWorkspaceDirty,
+  parseProjectExportBundle,
+  rewriteProjectMediaIds,
   saveCloudSyncMeta,
   saveProjectData,
   setActiveProjectId,
@@ -81,7 +87,7 @@ import { createPwaInstallController, registerWorkshopServiceWorker } from './cor
 import { invalidateMediaStatsCache, openSettingsModal } from './components/settings-modal.js';
 import { isQuickCaptureModalOpen, openQuickCaptureModal } from './components/quick-capture-modal.js';
 import { openGlobalSearchModal } from './components/search-modal.js';
-import { openProjectModal, openSyncModal } from './components/sync-modal.js';
+import { openExportProjectModal, openProjectModal, openSyncModal } from './components/sync-modal.js';
 import {
   loadCachedUpdateState,
   primeUpdateStatusCache,
@@ -165,7 +171,13 @@ function showToast(message, optionsOrIsError = false) {
   timerId = setTimeout(dismiss, duration);
 }
 
-const MAX_UNDO_HISTORY = 15;
+const MAX_UNDO_HISTORY = 30;
+let undoSeq = 0;
+
+function nextUndoId() {
+  undoSeq += 1;
+  return `undo_${undoSeq}`;
+}
 
 function createDefaultPlotUi() {
   return {
@@ -188,7 +200,44 @@ function createDefaultPlotUi() {
   };
 }
 
-let quietOutlineSaveTimer = null;
+const outlineSaver = createDebouncedProjectSaver({
+  delayMs: 360,
+  onPendingChange: (pending) => {
+    if (appState.isTypingOutline !== pending) {
+      appState.isTypingOutline = pending;
+      renderSidebar();
+    }
+  },
+  onFlush: (projectId, snapshot) => {
+    if (appState.demoMode || appState.storageBlocked) return;
+    if (projectId === appState.activeProjectId) {
+      appState.outline = snapshot;
+      persistRealDraftIfNeeded({ silentOnOk: true });
+      return;
+    }
+    const targetProj = (appState.projects || []).find((p) => p.id === projectId);
+    if (!targetProj) return;
+    const fallback = targetProj.source === 'primary' ? appState.baseSnapshot : null;
+    const existing = loadProjectData(targetProj, fallback);
+    const res = saveProjectData(projectId, existing.cards, existing.dictionary, undefined, snapshot);
+    if (res && res.ok === false) {
+      appState.localPersistFailed = true;
+      appState.localPersistQuota = Boolean(res.quotaExceeded);
+      appState.localPersistError = res.error || '浏览器本地存储空间不足，部分修改未能落盘';
+      renderStorageAlertBanner();
+      renderSidebar();
+      showToast(appState.localPersistError, true);
+    } else {
+      appState.localPersistFailed = false;
+      appState.localPersistQuota = false;
+      appState.localPersistError = '';
+      const refreshed = loadProjects();
+      if (refreshed.length > 0) appState.projects = refreshed;
+      renderStorageAlertBanner();
+    }
+    scheduleCloudWorkspaceSave();
+  }
+});
 
 const appState = {
   liveNotionMode: false,
@@ -206,6 +255,12 @@ const appState = {
   cloudSyncError: '',
   cloudConflictWorkspace: null,
   cloudLastSyncedProjectMap: {},
+  localPersistFailed: false,
+  localPersistQuota: false,
+  localPersistError: '',
+  storageBlocked: false,
+  storageBlockedMessage: '',
+  isTypingOutline: false,
   autoSync: { ...DEFAULT_AUTO_SYNC_PREFS },
   appVersion: null,
   updateAvailable: false,
@@ -429,6 +484,13 @@ function recordSyncedProjectMapFromPayload(workspacePayload) {
 
 async function flushCloudWorkspaceSave({ force = false, keepalive = false, manualToast = false } = {}) {
   if (appState.demoMode || !appState.cloudWorkspace) return false;
+  if (appState.storageBlocked) {
+    if (manualToast) {
+      showToast(appState.storageBlockedMessage || '服务端存储异常，已暂停同步以保护原数据', true);
+    }
+    return false;
+  }
+  outlineSaver.flush();
   if (cloudSaveTimer) {
     clearTimeout(cloudSaveTimer);
     cloudSaveTimer = null;
@@ -448,10 +510,23 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
   renderSidebar();
 
   try {
+    const activeProj = getActiveProject();
+    const memoryProjectData =
+      activeProj && appState.activeProjectId
+        ? {
+            [appState.activeProjectId]: {
+              cards: appState.cards,
+              dictionary: appState.dictionary,
+              outline: appState.outline
+            }
+          }
+        : null;
     const workspace = exportFullWorkspace(undefined, {
       activeProjectId: appState.activeProjectId,
       baseSnapshot: appState.baseSnapshot,
-      liveNotionMode: appState.liveNotionMode
+      liveNotionMode: appState.liveNotionMode,
+      memoryProjects: appState.projects,
+      memoryProjectData
     });
 
     const res = await apiFetch('./api/workspace', {
@@ -473,8 +548,11 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
       appState.cloudSyncStatus = 'synced';
       appState.cloudSyncError = '';
       appState.cloudConflictWorkspace = null;
+      appState.storageBlocked = false;
+      appState.storageBlockedMessage = '';
       recordSyncedProjectMapFromPayload(res.data.workspace || workspace);
       saveCloudSyncMeta({ revision: rev, updatedAt: updAt, dirty: false });
+      renderStorageAlertBanner();
       renderSidebar();
       const isLocalFile = appState.workspaceStorage === 'local-file';
       if (manualToast) {
@@ -497,6 +575,24 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
       markLocalWorkspaceDirty(true);
       renderSidebar();
       showToast('云端存在更新版本，请点击左下角「同步」处理冲突', true);
+      return false;
+    }
+
+    if (
+      res.data?.code === 'WORKSPACE_CORRUPTED' ||
+      res.data?.code === 'WORKSPACE_DECRYPT_FAILED' ||
+      res.data?.corrupted
+    ) {
+      appState.cloudNextSyncAt = null;
+      appState.cloudSyncStatus = 'error';
+      appState.storageBlocked = true;
+      appState.storageBlockedMessage =
+        res.data?.error || '检测到工作区损坏或密钥不匹配，已暂停覆盖写入以保护原数据';
+      appState.cloudSyncError = appState.storageBlockedMessage;
+      markLocalWorkspaceDirty(true);
+      renderStorageAlertBanner();
+      renderSidebar();
+      showToast(appState.storageBlockedMessage, true);
       return false;
     }
 
@@ -535,7 +631,7 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
     cloudSaveInFlight = false;
     if (cloudSaveQueued) {
       cloudSaveQueued = false;
-      if (appState.cloudSyncStatus !== 'conflict' && !keepalive) {
+      if (appState.cloudSyncStatus !== 'conflict' && !appState.storageBlocked && !keepalive) {
         setTimeout(() => flushCloudWorkspaceSave(), 0);
       }
     }
@@ -556,6 +652,11 @@ function scheduleCloudWorkspaceSave({ immediate = false } = {}) {
     if (appState.offlineBoot && Number(loadCloudSyncMeta().revision || 0) > 0) {
       markLocalWorkspaceDirty(true);
     }
+    return;
+  }
+  if (appState.storageBlocked) {
+    markLocalWorkspaceDirty(true);
+    renderSidebar();
     return;
   }
   markLocalWorkspaceDirty(true);
@@ -688,22 +789,36 @@ function getActiveProjectTitle() {
 }
 
 function persistRealDraftIfNeeded() {
-  if (appState.demoMode) return;
-  saveProjectData(appState.activeProjectId, appState.cards, appState.dictionary, undefined, appState.outline);
+  if (appState.demoMode) return { ok: true, skipped: true };
+  const saveRes = saveProjectData(appState.activeProjectId, appState.cards, appState.dictionary, undefined, appState.outline);
+  if (saveRes && saveRes.ok === false) {
+    appState.localPersistFailed = true;
+    appState.localPersistQuota = Boolean(saveRes.quotaExceeded);
+    appState.localPersistError =
+      saveRes.error || '浏览器本地存储空间已满，改动仅暂存在当前内存中；请尽快同步云端或导出备份';
+    renderStorageAlertBanner();
+    renderSidebar();
+    showToast(appState.localPersistError, true);
+    scheduleCloudWorkspaceSave();
+    return saveRes;
+  }
+  if (appState.localPersistFailed) {
+    appState.localPersistFailed = false;
+    appState.localPersistQuota = false;
+    appState.localPersistError = '';
+    renderStorageAlertBanner();
+  }
   const refreshed = loadProjects();
   if (refreshed.length > 0) {
     appState.projects = refreshed;
   }
   scheduleCloudWorkspaceSave();
+  return { ok: true, quotaExceeded: false };
 }
 
 function scheduleQuietOutlinePersist() {
-  if (appState.demoMode) return;
-  if (quietOutlineSaveTimer) clearTimeout(quietOutlineSaveTimer);
-  quietOutlineSaveTimer = setTimeout(() => {
-    quietOutlineSaveTimer = null;
-    persistRealDraftIfNeeded();
-  }, 360);
+  if (appState.demoMode || !appState.activeProjectId) return;
+  outlineSaver.schedule(appState.activeProjectId, cloneValue(appState.outline));
 }
 
 function syncBrowserUrl() {
@@ -780,6 +895,7 @@ function setMobileMenuOpen(open) {
 }
 
 function switchProject(projectId, targetView = 'overview') {
+  outlineSaver.flush();
   const target = (appState.projects || []).find((p) => p.id === projectId);
   if (!target) {
     showToast('未找到对应项目', true);
@@ -858,8 +974,11 @@ function openEditProjectFlow(projectId) {
       try {
         updateProjectMeta(projectId, { title, seal, subtitle, coverMediaId });
         appState.projects = loadProjects();
-        if (appState.mediaEnabled && previousCoverId && previousCoverId !== coverMediaId) {
-          deleteMediaFile(previousCoverId)
+        if (appState.mediaEnabled && !appState.demoMode && previousCoverId && previousCoverId !== coverMediaId) {
+          apiFetch('./api/media/cleanup', {
+            method: 'POST',
+            body: JSON.stringify({ ids: [previousCoverId] })
+          })
             .then(() => invalidateMediaStatsCache())
             .catch(() => {});
         }
@@ -875,9 +994,14 @@ function openEditProjectFlow(projectId) {
 
 function deleteProjectFlow(projectId) {
   try {
+    if (outlineSaver.getPendingProjectId() === projectId) {
+      outlineSaver.cancel();
+    } else {
+      outlineSaver.flush();
+    }
     const nextProjects = deleteProject(projectId);
     appState.projects = nextProjects;
-    if (appState.mediaEnabled && !appState.demoMode) {
+    if (appState.mediaEnabled && !appState.demoMode && !appState.cloudWorkspace) {
       apiFetch('./api/media/cleanup', {
         method: 'POST',
         body: JSON.stringify({ projectId })
@@ -891,14 +1015,91 @@ function deleteProjectFlow(projectId) {
     } else {
       renderWorkspace();
     }
-    scheduleCloudWorkspaceSave();
+    if (appState.cloudWorkspace) {
+      scheduleCloudWorkspaceSave({ immediate: true });
+    } else {
+      scheduleCloudWorkspaceSave();
+    }
     showToast('已删除项目');
   } catch (err) {
     showToast(err.message || '无法删除项目', true);
   }
 }
 
+function uint8ArrayToBase64(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBlob(b64, mimeType) {
+  const binary = atob(String(b64 || ''));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+function downloadJsonBundle(bundle, filename) {
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function performProjectDownload(proj, cards, dictionary, outline, { includeMedia = false } = {}) {
+  const mediaRefs = includeMedia ? collectProjectMediaRefs(proj, cards) : [];
+  const mediaAssets = [];
+  let missingCount = 0;
+
+  if (includeMedia && mediaRefs.length > 0 && appState.mediaEnabled && !appState.demoMode) {
+    for (const ref of mediaRefs) {
+      try {
+        const res = await fetch(new URL(`./api/media/${encodeURIComponent(ref.mediaId)}`, window.location.href).toString(), {
+          credentials: 'same-origin'
+        });
+        if (!res.ok) {
+          missingCount += 1;
+          continue;
+        }
+        const buf = await res.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        const mimeType = res.headers.get('content-type') || 'application/octet-stream';
+        mediaAssets.push({
+          id: ref.mediaId,
+          role: ref.role,
+          cardId: ref.cardId,
+          caption: ref.caption,
+          mimeType,
+          dataBase64: uint8ArrayToBase64(bytes)
+        });
+      } catch {
+        missingCount += 1;
+      }
+    }
+  }
+
+  const bundle = buildProjectExportBundle(proj, cards, dictionary, outline, mediaAssets);
+  const safeName = proj.title.replace(/[\\/:*?"<>|]/g, '').trim() || 'project';
+  downloadJsonBundle(bundle, `${safeName}-cards-${new Date().toISOString().slice(0, 10)}.json`);
+  if (missingCount > 0) {
+    showToast(`已导出「${proj.title}」（含 ${mediaAssets.length} 张图片，另有 ${missingCount} 张未能读取）`);
+  } else if (mediaAssets.length > 0) {
+    showToast(`已导出「${proj.title}」完整迁移包（含 ${mediaAssets.length} 张图片）`);
+  } else {
+    showToast(`已导出「${proj.title}」整本备份`);
+  }
+}
+
 function exportProjectBackup(projectId) {
+  outlineSaver.flush();
   const proj = (appState.projects || []).find((p) => p.id === projectId);
   if (!proj) return;
   let cards;
@@ -915,26 +1116,88 @@ function exportProjectBackup(projectId) {
     dictionary = loaded.dictionary;
     outline = loaded.outline;
   }
-  const bundle = buildProjectExportBundle(proj, cards, dictionary, outline);
-  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const safeName = proj.title.replace(/[\\/:*?"<>|]/g, '').trim() || 'project';
-  a.href = url;
-  a.download = `${safeName}-cards-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast(`已导出「${proj.title}」整本备份`);
+
+  const totalCards = CARD_TYPES.reduce((sum, t) => sum + (cards[t.key]?.length || 0), 0);
+  const mediaRefs = collectProjectMediaRefs(proj, cards);
+  openExportProjectModal({
+    project: proj,
+    totalCards,
+    mediaCount: mediaRefs.length,
+    mediaEnabled: appState.mediaEnabled,
+    demoMode: appState.demoMode,
+    onConfirmExport: ({ includeMedia }) =>
+      performProjectDownload(proj, cards, dictionary, outline, { includeMedia })
+  });
 }
 
 async function importProjectFromFile(file) {
   try {
     const raw = await file.text();
-    const res = importProjectFromBundle(raw);
+    const parsed = parseProjectExportBundle(raw);
+    const mediaIdMap = {};
+    let uploadedMediaCount = 0;
+
+    if (!appState.demoMode && appState.mediaEnabled && parsed.mediaRefs.length > 0) {
+      const assetById = new Map(parsed.mediaAssets.map((m) => [m.id, m]));
+      for (const ref of parsed.mediaRefs) {
+        const embedded = assetById.get(ref.mediaId);
+        try {
+          let blob = null;
+          let mimeType = '';
+          if (embedded?.dataBase64) {
+            mimeType = embedded.mimeType || 'image/webp';
+            blob = base64ToBlob(embedded.dataBase64, mimeType);
+          } else {
+            const sameHostRes = await fetch(
+              new URL(`./api/media/${encodeURIComponent(ref.mediaId)}`, window.location.href).toString(),
+              { credentials: 'same-origin' }
+            );
+            if (sameHostRes.ok) {
+              const buf = await sameHostRes.arrayBuffer();
+              mimeType = sameHostRes.headers.get('content-type') || 'image/webp';
+              blob = new Blob([buf], { type: mimeType });
+            }
+          }
+          if (!blob || blob.size === 0) continue;
+          const params = new URLSearchParams({
+            projectId: 'proj_import_pending',
+            cardId: String(ref.cardId || ''),
+            role: String(ref.role || 'gallery'),
+            caption: String(ref.caption || '').slice(0, 200)
+          });
+          const upRes = await fetch(new URL(`./api/media?${params.toString()}`, window.location.href).toString(), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': mimeType || blob.type || 'image/webp' },
+            body: blob
+          });
+          const upData = await upRes.json().catch(() => ({}));
+          if (upRes.ok && upData?.media?.id) {
+            mediaIdMap[ref.mediaId] = upData.media.id;
+            uploadedMediaCount += 1;
+          }
+        } catch {
+          // 单张图片还原失败不阻断书目文本导入
+        }
+      }
+    }
+
+    const res = importProjectFromBundle(parsed.bundle, undefined, {
+      mediaIdMap: Object.keys(mediaIdMap).length > 0 ? mediaIdMap : null
+    });
     appState.projects = loadProjects();
     switchProject(res.project.id, 'overview');
-    scheduleCloudWorkspaceSave();
-    showToast(`已导入「${res.project.title}」（共 ${res.totalCards} 张卡片）`);
+    if (uploadedMediaCount > 0) {
+      invalidateMediaStatsCache();
+      scheduleCloudWorkspaceSave({ immediate: true });
+    } else {
+      scheduleCloudWorkspaceSave();
+    }
+    showToast(
+      uploadedMediaCount > 0
+        ? `已导入「${res.project.title}」（共 ${res.totalCards} 张卡片，已独立还原 ${uploadedMediaCount} 张图片）`
+        : `已导入「${res.project.title}」（共 ${res.totalCards} 张卡片）`
+    );
   } catch (err) {
     showToast(err.message || '导入失败，请检查 JSON 文件格式', true);
   }
@@ -1209,6 +1472,64 @@ function renderSidebarPlotTree(outlineStats) {
   });
 }
 
+function renderStorageAlertBanner() {
+  const mainEl = document.getElementById('workspace-main');
+  if (!mainEl) return;
+  let bannerEl = document.getElementById('storage-alert-banner');
+
+  const showBlocked = !appState.demoMode && appState.storageBlocked;
+  const showQuota = !appState.demoMode && appState.localPersistFailed;
+  if (!showBlocked && !showQuota) {
+    bannerEl?.remove();
+    return;
+  }
+
+  if (!bannerEl) {
+    bannerEl = document.createElement('div');
+    bannerEl.id = 'storage-alert-banner';
+    mainEl.insertBefore(bannerEl, mainEl.firstChild);
+  }
+
+  const isCritical = showBlocked;
+  bannerEl.className = `storage-alert-banner ${isCritical ? 'is-critical' : 'is-warn'}`;
+  bannerEl.setAttribute('role', 'alert');
+
+  const title = showBlocked
+    ? '服务端工作区读取或解密失败 — 已暂停覆盖保存以保护原数据'
+    : '本机浏览器存储空间已满 — 最新改动仅保存在当前内存中';
+  const desc = showBlocked
+    ? appState.storageBlockedMessage || '请核对服务端访问口令 / SESSION_SECRET 或检查存储文件，切勿强制覆盖。'
+    : appState.localPersistError || '请先导出整本备份或立即同步到云端，避免关闭页面后丢失改动。';
+
+  bannerEl.innerHTML = `
+    <div class="storage-alert-copy">
+      <strong>${escapeHtml(title)}</strong>
+      <span>${escapeHtml(desc)}</span>
+    </div>
+    <div class="storage-alert-actions">
+      ${
+        showBlocked
+          ? '<button type="button" class="btn btn-sm" id="btn-banner-retry-cloud">重新读取云端</button>'
+          : appState.cloudWorkspace
+            ? '<button type="button" class="btn btn-sm btn-primary" id="btn-banner-sync-cloud">立即同步云端</button>'
+            : ''
+      }
+      <button type="button" class="btn btn-sm" id="btn-banner-export-mem">导出本书备份</button>
+    </div>
+  `;
+
+  bannerEl.querySelector('#btn-banner-retry-cloud')?.addEventListener('click', () => {
+    window.location.reload();
+  });
+  bannerEl.querySelector('#btn-banner-sync-cloud')?.addEventListener('click', () => {
+    flushCloudWorkspaceSave({ manualToast: true });
+  });
+  bannerEl.querySelector('#btn-banner-export-mem')?.addEventListener('click', () => {
+    const activeProj = getActiveProject();
+    if (activeProj) exportProjectBackup(activeProj.id);
+  });
+}
+
 function renderSidebar() {
   const brandHomeBtn = document.getElementById('btn-brand-home');
   const titleEl = document.getElementById('brand-title');
@@ -1275,19 +1596,34 @@ function renderSidebar() {
             : '自动同步：修改后立即同步'
           : `自动${actionVerb}：每 ${formatSyncInterval(appState.autoSync.intervalSeconds)}`;
       modeLabelEl.classList.add('is-clickable');
-      if (appState.cloudSyncStatus === 'syncing') {
+      if (appState.storageBlocked) {
+        modeLabelEl.classList.add('is-error');
+        modeLabelEl.textContent = `${prefix}异常 · 已暂停自动同步`;
+        modeLabelEl.title = appState.storageBlockedMessage || '读取或解密失败，已暂停自动写入以保护原数据';
+      } else if (appState.cloudSyncStatus === 'syncing') {
         modeLabelEl.classList.add('is-syncing');
-        modeLabelEl.textContent = `${prefix} · ${actionVerb}中…`;
+        modeLabelEl.textContent = `${prefix} · 同步中…`;
         modeLabelEl.title = `${policyHint} · 正在写入持久化存储`;
+      } else if (appState.isTypingOutline) {
+        modeLabelEl.classList.add('is-pending');
+        modeLabelEl.textContent = `${prefix} · 编辑中…`;
+        modeLabelEl.title = '正在防抖暂存本机与准备同步';
+      } else if (appState.localPersistFailed) {
+        modeLabelEl.classList.add(appState.cloudSyncStatus === 'synced' ? 'is-pending' : 'is-error');
+        modeLabelEl.textContent =
+          appState.cloudSyncStatus === 'synced'
+            ? '本机已满 · 云端已同步'
+            : '本机存储已满 · 仅存内存';
+        modeLabelEl.title = appState.localPersistError || '浏览器 localStorage 写入失败，请导出或同步';
       } else if (appState.cloudSyncStatus === 'pending') {
         modeLabelEl.classList.add('is-pending');
         if (appState.autoSync.enabled) {
           modeLabelEl.textContent = isImmediate
             ? `${prefix} · 自动${actionVerb}中…`
-            : `${prefix} · 待自动${actionVerb}（${formatSyncIntervalShort(appState.autoSync.intervalSeconds)}）`;
+            : `已存本机 · 待同步（${formatSyncIntervalShort(appState.autoSync.intervalSeconds)}）`;
           modeLabelEl.title = `${policyHint} · 点击可立即${actionVerb}或调整频率`;
         } else {
-          modeLabelEl.textContent = `${prefix} · 有未${actionVerb}改动（手动）`;
+          modeLabelEl.textContent = `已存本机 · 待手动${actionVerb}`;
           modeLabelEl.title = `${policyHint} · 点击立即写入`;
         }
       } else if (appState.cloudSyncStatus === 'conflict') {
@@ -1296,25 +1632,33 @@ function renderSidebar() {
         modeLabelEl.title = '存在云端版本冲突，点击查看差异并决定保留版本';
       } else if (appState.cloudSyncStatus === 'error') {
         modeLabelEl.classList.add('is-error');
-        modeLabelEl.textContent = `${prefix}待重试 · 已暂存本地`;
-        modeLabelEl.title = `${policyHint} · 上次写入失败，点击查看或手动重试`;
+        modeLabelEl.textContent = `同步失败 · 已存本机`;
+        modeLabelEl.title = appState.cloudSyncError || `${policyHint} · 上次写入失败，点击查看或手动重试`;
       } else {
         modeLabelEl.classList.add('is-synced');
         modeLabelEl.textContent =
           !isLocalProj && appState.liveNotionMode
             ? 'Notion 权威源 · 直连（云端兜底）'
-            : isLocalProj
-              ? `${prefix}书目 · 已${actionVerb}`
-              : `${prefix}库 · 已${actionVerb}`;
+            : isLocalFile
+              ? '本地文件 · 已保存'
+              : '已存本机并同步';
         modeLabelEl.title = `${policyHint} · 点击打开同步审阅`;
       }
     } else {
-      modeLabelEl.title = '数据保存在本机浏览器缓存中，未绑定云端工作区';
-      modeLabelEl.textContent = isLocalProj
-        ? '独立本地书目 · 浏览器保存'
-        : appState.liveNotionMode
-          ? 'Notion 权威源 · 直连'
-          : '本地库 · 快照模式';
+      if (appState.isTypingOutline) {
+        modeLabelEl.classList.add('is-pending');
+        modeLabelEl.textContent = '本机模式 · 编辑中…';
+      } else if (appState.localPersistFailed) {
+        modeLabelEl.classList.add('is-error');
+        modeLabelEl.textContent = '本机存储已满 · 仅存内存';
+      } else {
+        modeLabelEl.title = '数据保存在本机浏览器缓存中，未绑定云端工作区';
+        modeLabelEl.textContent = isLocalProj
+          ? '独立本地书目 · 已存本机'
+          : appState.liveNotionMode
+            ? 'Notion 权威源 · 直连'
+            : '本地库 · 已存本机';
+      }
     }
   }
 
@@ -1405,6 +1749,7 @@ function buildNewBlankCard(typeKey) {
 }
 
 function renderWorkspace() {
+  renderStorageAlertBanner();
   renderSidebar();
   const container = document.getElementById('workspace-inner');
   try {
@@ -1587,17 +1932,30 @@ function renderWorkspace() {
       const list = appState.cards[typeKey] || [];
       updatedCard.updatedAt = new Date().toISOString();
       const idx = list.findIndex((c) => c.id === updatedCard.id);
+      const undoId = nextUndoId();
+      pushUndoEntry({
+        id: undoId,
+        kind: 'save-card',
+        label: idx === -1 ? `新建卡片「${updatedCard.title}」` : `编辑卡片「${updatedCard.title}」`,
+        projectId: appState.activeProjectId,
+        demoMode: appState.demoMode,
+        typeKey,
+        cardId: updatedCard.id,
+        prevCard: idx === -1 ? null : cloneValue(list[idx]),
+        prevIndex: idx
+      });
       if (idx === -1) {
         list.push(updatedCard);
-        showToast(`已创建卡片：${updatedCard.title}`);
       } else {
         list[idx] = updatedCard;
-        showToast(`已保存卡片：${updatedCard.title}`);
       }
       appState.cards[typeKey] = list;
       appState.graphRuntime?.positions?.clear?.();
       recordRecentCard(typeKey, updatedCard.id);
-      persistRealDraftIfNeeded();
+      const saveRes = persistRealDraftIfNeeded();
+      if (!saveRes || saveRes.ok !== false) {
+        showToast(idx === -1 ? `已创建卡片：${updatedCard.title}` : `已保存卡片：${updatedCard.title}`);
+      }
       if (appState.mediaEnabled && !appState.demoMode && Array.isArray(removedMediaIds) && removedMediaIds.length > 0) {
         apiFetch('./api/media/cleanup', {
           method: 'POST',
@@ -1616,27 +1974,43 @@ function renderWorkspace() {
       renderWorkspace();
     },
     deleteCard: (typeKey, cardId) => {
-      pushUndoSnapshot(`删除卡片`);
-      const { nextCards, removedCard, clearedRefs } = deleteCardWithCascade(appState.cards, typeKey, cardId);
+      const { nextCards, removedCard, removedIndex, clearedRefs } = deleteCardWithCascade(appState.cards, typeKey, cardId);
       const outlinePrune = pruneOutlineCardRefs(appState.outline, typeKey, cardId);
+      const undoId = nextUndoId();
+      if (removedCard) {
+        pushUndoEntry({
+          id: undoId,
+          kind: 'delete-card',
+          label: `删除卡片「${removedCard.title || '卡片'}」`,
+          projectId: appState.activeProjectId,
+          demoMode: appState.demoMode,
+          typeKey,
+          card: cloneValue(removedCard),
+          index: removedIndex,
+          clearedRefs: cloneValue(clearedRefs),
+          outlineRemovedEntries: cloneValue(outlinePrune.removedEntries)
+        });
+      }
       appState.cards = nextCards;
       appState.outline = outlinePrune.nextOutline;
       if (appState.plotUi?.peekCard?.cardId === cardId) appState.plotUi.peekCard = null;
       appState.graphRuntime?.positions?.delete?.(cardId);
       if (appState.graphRuntime?.focusId === cardId) appState.graphRuntime.focusId = null;
       if (appState.graphRuntime?.egoId === cardId) appState.graphRuntime.egoId = null;
-      persistRealDraftIfNeeded();
+      const saveRes = persistRealDraftIfNeeded();
       appState.selectedCard = null;
       const title = removedCard?.title || '卡片';
       const refParts = [];
       if (clearedRefs.length > 0) refParts.push(`${clearedRefs.length} 处卡片关联`);
       if (outlinePrune.removedCount > 0) refParts.push(`${outlinePrune.removedCount} 处卷章引用`);
       const refHint = refParts.length > 0 ? `（已解除 ${refParts.join('、')}）` : '';
-      showToast(`已移除「${title}」${refHint}`, {
-        actionLabel: '撤销',
-        durationMs: 8000,
-        onAction: () => performUndo()
-      });
+      if (!saveRes || saveRes.ok !== false) {
+        showToast(`已移除「${title}」${refHint}`, {
+          actionLabel: '撤销',
+          durationMs: 8000,
+          onAction: () => performUndo(undoId)
+        });
+      }
       renderWorkspace();
     },
     rerenderCurrentView: () => {
@@ -1851,6 +2225,7 @@ function renderWorkspace() {
 }
 
 function toggleDemoMode(forceState = null) {
+  outlineSaver.flush();
   const next = forceState === null ? !appState.demoMode : Boolean(forceState);
   if (next === appState.demoMode) return;
 
@@ -2152,8 +2527,18 @@ function openSyncDialog() {
   });
 }
 
+function pushUndoEntry(entry) {
+  if (!entry || typeof entry !== 'object') return;
+  appState.undoStack.push(entry);
+  if (appState.undoStack.length > MAX_UNDO_HISTORY) {
+    appState.undoStack.shift();
+  }
+}
+
 function pushUndoSnapshot(label) {
-  appState.undoStack.push({
+  pushUndoEntry({
+    id: nextUndoId(),
+    kind: 'snapshot',
     label,
     projectId: appState.activeProjectId,
     demoMode: appState.demoMode,
@@ -2164,27 +2549,77 @@ function pushUndoSnapshot(label) {
     activeDeck: appState.activeDeck,
     selectedCard: appState.selectedCard ? cloneValue(appState.selectedCard) : null
   });
-  if (appState.undoStack.length > MAX_UNDO_HISTORY) {
-    appState.undoStack.shift();
-  }
 }
 
-function performUndo() {
+function applyUndoEntry(entry) {
+  if (entry.kind === 'delete-card') {
+    appState.cards = restoreDeletedCardWithRefs(appState.cards, {
+      typeKey: entry.typeKey,
+      card: entry.card,
+      index: entry.index,
+      clearedRefs: entry.clearedRefs
+    });
+    appState.outline = restoreOutlineCardRefs(appState.outline, entry.outlineRemovedEntries);
+  } else if (entry.kind === 'save-card') {
+    const list = Array.isArray(appState.cards[entry.typeKey]) ? [...appState.cards[entry.typeKey]] : [];
+    const currentIdx = list.findIndex((c) => c.id === entry.cardId);
+    if (entry.prevCard) {
+      if (currentIdx !== -1) list[currentIdx] = cloneValue(entry.prevCard);
+      else list.push(cloneValue(entry.prevCard));
+      if (appState.selectedCard?.id === entry.cardId) {
+        appState.selectedCard = {
+          ...appState.selectedCard,
+          draft: cloneValue(entry.prevCard)
+        };
+      }
+    } else {
+      const prunedList = list.filter((c) => c.id !== entry.cardId);
+      appState.cards[entry.typeKey] = prunedList;
+      if (appState.selectedCard?.id === entry.cardId) appState.selectedCard = null;
+      appState.graphRuntime?.positions?.clear?.();
+      persistRealDraftIfNeeded();
+      showToast(`已撤销：${entry.label || '新建卡片'}`);
+      renderWorkspace();
+      return true;
+    }
+    appState.cards[entry.typeKey] = list;
+  } else {
+    appState.cards = cloneCardsMap(entry.cards);
+    appState.dictionary = cloneValue(entry.dictionary);
+    if (entry.outline) appState.outline = cloneValue(entry.outline);
+    appState.activeView = entry.activeView || appState.activeView;
+    appState.activeDeck = entry.activeDeck || appState.activeDeck;
+    appState.selectedCard = entry.selectedCard ? cloneValue(entry.selectedCard) : null;
+  }
+
+  appState.graphRuntime?.positions?.clear?.();
+  persistRealDraftIfNeeded();
+  showToast(`已撤销：${entry.label || '上一步操作'}`);
+  renderWorkspace();
+  return true;
+}
+
+function performUndo(targetId = null) {
+  if (targetId) {
+    const idx = appState.undoStack.findIndex(
+      (item) =>
+        item.id === targetId &&
+        item.demoMode === appState.demoMode &&
+        (appState.demoMode || item.projectId === appState.activeProjectId)
+    );
+    if (idx === -1) {
+      showToast('该步撤销已失效或已完成');
+      return false;
+    }
+    const [entry] = appState.undoStack.splice(idx, 1);
+    return applyUndoEntry(entry);
+  }
+
   while (appState.undoStack.length > 0) {
-    const snap = appState.undoStack.pop();
-    if (snap.demoMode !== appState.demoMode) continue;
-    if (!appState.demoMode && snap.projectId !== appState.activeProjectId) continue;
-    appState.cards = cloneCardsMap(snap.cards);
-    appState.dictionary = cloneValue(snap.dictionary);
-    if (snap.outline) appState.outline = cloneValue(snap.outline);
-    appState.activeView = snap.activeView || appState.activeView;
-    appState.activeDeck = snap.activeDeck || appState.activeDeck;
-    appState.selectedCard = snap.selectedCard ? cloneValue(snap.selectedCard) : null;
-    appState.graphRuntime?.positions?.clear?.();
-    persistRealDraftIfNeeded();
-    showToast(`已撤销：${snap.label || '上一步操作'}`);
-    renderWorkspace();
-    return true;
+    const entry = appState.undoStack.pop();
+    if (entry.demoMode !== appState.demoMode) continue;
+    if (!appState.demoMode && entry.projectId !== appState.activeProjectId) continue;
+    return applyUndoEntry(entry);
   }
   showToast('当前没有可撤销的操作');
   return false;
@@ -2205,10 +2640,21 @@ function openQuickCaptureDialog() {
         appState.cards[typeKey] = [];
       }
       newCard.updatedAt = newCard.updatedAt || new Date().toISOString();
+      pushUndoEntry({
+        id: nextUndoId(),
+        kind: 'save-card',
+        label: `速记卡片「${newCard.title}」`,
+        projectId: appState.activeProjectId,
+        demoMode: appState.demoMode,
+        typeKey,
+        cardId: newCard.id,
+        prevCard: null,
+        prevIndex: -1
+      });
       appState.cards[typeKey].push(newCard);
       appState.graphRuntime?.positions?.clear?.();
       recordRecentCard(typeKey, newCard.id);
-      persistRealDraftIfNeeded();
+      const saveRes = persistRealDraftIfNeeded();
 
       const typeName = getCardType(typeKey)?.name || '卡片';
       if (keepOpen) {
@@ -2411,9 +2857,11 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('btn-logout').addEventListener('click', async () => {
+    outlineSaver.flush();
     if (
       !appState.demoMode &&
       appState.cloudWorkspace &&
+      !appState.storageBlocked &&
       appState.cloudSyncStatus !== 'conflict' &&
       (cloudSaveTimer || loadCloudSyncMeta().dirty)
     ) {
@@ -2427,10 +2875,26 @@ function bindGlobalEvents() {
   });
 
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      outlineSaver.flush();
+      if (
+        appState.autoSync.enabled &&
+        !appState.storageBlocked &&
+        (cloudSaveTimer || loadCloudSyncMeta().dirty) &&
+        !appState.demoMode &&
+        appState.cloudWorkspace
+      ) {
+        flushCloudWorkspaceSave({ keepalive: true });
+      }
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    outlineSaver.flush();
     if (
-      document.visibilityState === 'hidden' &&
       appState.autoSync.enabled &&
-      cloudSaveTimer &&
+      !appState.storageBlocked &&
+      (cloudSaveTimer || loadCloudSyncMeta().dirty) &&
       !appState.demoMode &&
       appState.cloudWorkspace
     ) {
@@ -2684,6 +3148,12 @@ async function initWorkspace({ offline = false } = {}) {
           appState.cloudRevision = 0;
           appState.cloudSyncStatus = 'synced';
         }
+      } else if (cloudRes.data?.corrupted || cloudRes.data?.code === 'WORKSPACE_CORRUPTED' || cloudRes.data?.code === 'WORKSPACE_DECRYPT_FAILED') {
+        appState.storageBlocked = true;
+        appState.storageBlockedMessage =
+          cloudRes.data?.error || '服务端工作区读取或解密失败，已暂停自动同步以保护原数据';
+        appState.cloudSyncStatus = 'error';
+        appState.cloudSyncError = appState.storageBlockedMessage;
       } else {
         appState.cloudSyncStatus = 'error';
         appState.cloudSyncError = cloudRes.data?.error || '读取云端工作区失败，暂时使用本机缓存';

@@ -241,7 +241,8 @@ export function findReverseReferences(cardsMap = {}, targetTypeKey, targetCardId
 export function deleteCardWithCascade(cardsMap = {}, targetTypeKey, targetCardId) {
   const nextCards = cloneCardsMap(cardsMap);
   const targetList = Array.isArray(nextCards[targetTypeKey]) ? nextCards[targetTypeKey] : [];
-  const removedCard = targetList.find((c) => c.id === targetCardId) || null;
+  const removedIndex = targetList.findIndex((c) => c.id === targetCardId);
+  const removedCard = removedIndex !== -1 ? targetList[removedIndex] : null;
   nextCards[targetTypeKey] = targetList.filter((c) => c.id !== targetCardId);
 
   const clearedRefs = [];
@@ -251,13 +252,16 @@ export function deleteCardWithCascade(cardsMap = {}, targetTypeKey, targetCardId
     for (const card of nextCards[tDef.key] || []) {
       for (const f of relFields) {
         if (f.multiple && Array.isArray(card[f.key]) && card[f.key].includes(targetCardId)) {
+          const prevIndex = card[f.key].indexOf(targetCardId);
           card[f.key] = card[f.key].filter((id) => id !== targetCardId);
           clearedRefs.push({
             typeKey: tDef.key,
             cardId: card.id,
             cardTitle: card.title || '(未命名)',
             fieldKey: f.key,
-            fieldLabel: f.label
+            fieldLabel: f.label,
+            multiple: true,
+            prevIndex
           });
         } else if (!f.multiple && card[f.key] === targetCardId) {
           card[f.key] = '';
@@ -266,14 +270,58 @@ export function deleteCardWithCascade(cardsMap = {}, targetTypeKey, targetCardId
             cardId: card.id,
             cardTitle: card.title || '(未命名)',
             fieldKey: f.key,
-            fieldLabel: f.label
+            fieldLabel: f.label,
+            multiple: false,
+            prevIndex: -1
           });
         }
       }
     }
   }
 
-  return { nextCards, removedCard, clearedRefs };
+  return { nextCards, removedCard, removedIndex, clearedRefs };
+}
+
+/**
+ * 精准逆向恢复被删除的设定卡及其级联清理的关系引用（保留期间对其他卡片的编辑修改）
+ */
+export function restoreDeletedCardWithRefs(
+  cardsMap = {},
+  { typeKey, card, index = -1, clearedRefs = [] } = {}
+) {
+  const nextCards = cloneCardsMap(cardsMap);
+  if (!typeKey || !card || !card.id) return nextCards;
+
+  const list = Array.isArray(nextCards[typeKey]) ? nextCards[typeKey] : [];
+  if (!list.some((c) => c.id === card.id)) {
+    const restored = cloneValue(card);
+    if (Number.isInteger(index) && index >= 0 && index <= list.length) {
+      list.splice(index, 0, restored);
+    } else {
+      list.push(restored);
+    }
+    nextCards[typeKey] = list;
+  }
+
+  for (const ref of Array.isArray(clearedRefs) ? clearedRefs : []) {
+    const owner = (nextCards[ref.typeKey] || []).find((c) => c.id === ref.cardId);
+    if (!owner) continue;
+    if (ref.multiple) {
+      const arr = Array.isArray(owner[ref.fieldKey]) ? [...owner[ref.fieldKey]] : [];
+      if (!arr.includes(card.id)) {
+        if (Number.isInteger(ref.prevIndex) && ref.prevIndex >= 0 && ref.prevIndex <= arr.length) {
+          arr.splice(ref.prevIndex, 0, card.id);
+        } else {
+          arr.push(card.id);
+        }
+        owner[ref.fieldKey] = arr;
+      }
+    } else if (!owner[ref.fieldKey]) {
+      owner[ref.fieldKey] = card.id;
+    }
+  }
+
+  return nextCards;
 }
 
 function buildSearchExcerpt(text, queryLower) {

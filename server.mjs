@@ -102,25 +102,77 @@ async function saveLocalPatch(patch, paths) {
   return `data/sync-patches/${filename}`;
 }
 
-function createLocalJsonStore(filePath, { kind, fileMode } = {}) {
+function createLocalJsonStore(
+  filePath,
+  { kind, fileMode, strictRead = false, backupOnWrite = false } = {}
+) {
+  let queue = Promise.resolve();
+
   return {
     ...(kind ? { kind } : {}),
+    runExclusive(fn) {
+      const next = queue.then(() => fn(), () => fn());
+      queue = next.catch(() => {});
+      return next;
+    },
     async get() {
+      let raw;
       try {
-        const raw = await fs.readFile(filePath, 'utf8');
+        raw = await fs.readFile(filePath, 'utf8');
+      } catch (err) {
+        if (err?.code === 'ENOENT') return null;
+        if (!strictRead) return null;
+        const readErr = new Error(`读取本地存储失败：${err?.message || 'I/O 错误'}`);
+        readErr.status = 503;
+        readErr.code = 'WORKSPACE_STORAGE_ERROR';
+        throw readErr;
+      }
+
+      try {
         return JSON.parse(raw);
       } catch {
-        return null;
+        if (!strictRead) return null;
+        const parseErr = new Error(
+          `本地工作区文件（${path.basename(filePath)}）已损坏（JSON 解析失败），已暂停自动覆盖；如存在 .bak 备份可手动恢复`
+        );
+        parseErr.status = 500;
+        parseErr.code = 'WORKSPACE_CORRUPTED';
+        throw parseErr;
       }
     },
     async put(doc) {
-      await fs.mkdir(path.dirname(filePath), { recursive: true });
-      await fs.writeFile(filePath, JSON.stringify(doc, null, 2), {
-        encoding: 'utf8',
-        ...(fileMode ? { mode: fileMode } : {})
-      });
-      if (fileMode) {
-        await fs.chmod(filePath, fileMode).catch(() => {});
+      const dir = path.dirname(filePath);
+      await fs.mkdir(dir, { recursive: true });
+      const payload = JSON.stringify(doc, null, 2);
+      const rand = Math.random().toString(36).slice(2, 8);
+      const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${rand}.tmp`;
+
+      try {
+        await fs.writeFile(tmpPath, payload, {
+          encoding: 'utf8',
+          ...(fileMode ? { mode: fileMode } : {})
+        });
+        if (fileMode) {
+          await fs.chmod(tmpPath, fileMode).catch(() => {});
+        }
+        if (backupOnWrite) {
+          try {
+            const existingRaw = await fs.readFile(filePath, 'utf8');
+            JSON.parse(existingRaw);
+            const bakPath = `${filePath}.bak`;
+            await fs.copyFile(filePath, bakPath);
+            if (fileMode) await fs.chmod(bakPath, fileMode).catch(() => {});
+          } catch {
+            // 无旧文件或旧文件尚未存在/已损坏时不覆盖 .bak
+          }
+        }
+        await fs.rename(tmpPath, filePath);
+        if (fileMode) {
+          await fs.chmod(filePath, fileMode).catch(() => {});
+        }
+      } catch (err) {
+        await fs.rm(tmpPath, { force: true }).catch(() => {});
+        throw err;
       }
     }
   };
@@ -283,7 +335,7 @@ function createLocalMediaStore(dirPath) {
       await fs.rm(path.join(dirPath, `${mediaId}.bin`), { force: true });
       await fs.rm(path.join(dirPath, `${mediaId}.meta.json`), { force: true });
     },
-    async cleanupProject(projectId) {
+    async cleanupProject(projectId, { keepIds = null, reassignMap = null } = {}) {
       if (!projectId) return 0;
       let removed = 0;
       try {
@@ -295,6 +347,15 @@ function createLocalMediaStore(dirPath) {
             const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
             if (meta.projectId === projectId) {
               const id = meta.id || name.replace(/\.meta\.json$/, '');
+              if (keepIds && typeof keepIds.has === 'function' && keepIds.has(id)) {
+                const nextProj =
+                  reassignMap && typeof reassignMap.get === 'function' ? reassignMap.get(id) : '';
+                if (nextProj) {
+                  meta.projectId = nextProj;
+                  await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+                }
+                continue;
+              }
               await fs.rm(path.join(dirPath, `${id}.bin`), { force: true });
               await fs.rm(metaPath, { force: true });
               removed += 1;
@@ -307,6 +368,26 @@ function createLocalMediaStore(dirPath) {
         // media dir may not exist yet
       }
       return removed;
+    },
+    async reassignProject(mediaIds = [], newProjectId) {
+      if (!newProjectId || !Array.isArray(mediaIds)) return 0;
+      let updated = 0;
+      for (const rawId of mediaIds) {
+        const id = String(rawId || '').trim();
+        if (!id) continue;
+        const metaPath = path.join(dirPath, `${id}.meta.json`);
+        try {
+          const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
+          if (meta.projectId !== newProjectId) {
+            meta.projectId = newProjectId;
+            await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
+            updated += 1;
+          }
+        } catch {
+          // ignore missing/corrupt meta
+        }
+      }
+      return updated;
     },
     async getStats() {
       let count = 0;
@@ -337,7 +418,12 @@ export async function createWorkshopServer(customEnv = null, serverOptions = {})
   const env = customEnv || (await loadDotEnvLocal());
   const paths = resolveServerPaths(env);
   const runtimeConfigStore = createLocalJsonStore(paths.localConfigPath, { fileMode: 0o600 });
-  const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, { kind: 'local-file', fileMode: 0o600 });
+  const workspaceStore = createLocalJsonStore(paths.localWorkspacePath, {
+    kind: 'local-file',
+    fileMode: 0o600,
+    strictRead: true,
+    backupOnWrite: true
+  });
   const mediaStore = createLocalMediaStore(paths.localMediaDir);
   const localUpdater =
     serverOptions.localUpdater ||

@@ -7,7 +7,7 @@
  * - 确保私人小说创作数据始终由主页面按会话周期受控托管。
  */
 
-const CACHE_VERSION = '2.7.2';
+const CACHE_VERSION = '2.8.0';
 const SHELL_CACHE_PREFIX = 'card-workshop-shell-';
 const SHELL_CACHE = `${SHELL_CACHE_PREFIX}v${CACHE_VERSION}`;
 
@@ -34,6 +34,7 @@ const PRECACHE_URLS = [
   './js/core/appearance.js',
   './js/core/graph-model.js',
   './js/core/outline.js',
+  './js/core/outline-persist.js',
   './js/core/projects.js',
   './js/core/pwa.js',
   './js/core/quick-capture.js',

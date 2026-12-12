@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.8.0 — 数据安全、并发原子校验与防丢稿加固版（2026-12-12）
+- **读取/解密失败保护与原子并发锁（[workspace-store.mjs](./lib/workspace-store.mjs)、[server.mjs](./server.mjs)、[router.mjs](./lib/router.mjs)）**：
+  - 严格区分「文件/记录不存在」与「JSON 损坏 / 密钥不匹配解密失败 / 存储访问异常」：遇到损坏或解密失败明确返回 HTTP `500` 错误码（`WORKSPACE_CORRUPTED` / `WORKSPACE_DECRYPT_FAILED`）并阻断自动覆盖写入，前端展示恢复与内存备份提示条。
+  - 本地文件存储新增异步互斥锁、临时文件原子重命名与 `.bak` 上一版滚动备份；Cloudflare D1 引入 `workshop_revisions` 主键约束确保同修订号并发写入仅一端成功、另一端明确返回 `409`。
+  - 本地自更新前备份（[local-updater.mjs](./lib/local-updater.mjs)）同步覆盖 `.bak` 与 `media/` 图片目录。
+- **跨书媒体防误删与完整迁移包（[media-store.mjs](./lib/media-store.mjs)、[projects.js](./public/js/core/projects.js)、[sync-modal.js](./public/js/components/sync-modal.js)）**：
+  - 整本导出支持可选内嵌 WebP/图片二进制与清单（`version: 3` 迁移包），跨设备/跨书导入时为新书自动独立重传并重映射 `mediaId`；删书或删卡清理媒体改在云端提交后按全库存活引用校验执行，共享媒体自动过户不误删。
+- **浏览器存储配额反馈、防抖绑定书目与定向撤销（[app.js](./public/js/app.js)、[store.js](./public/js/core/store.js)、[outline.js](./public/js/core/outline.js)、[outline-persist.js](./public/js/core/outline-persist.js)）**：
+  - 捕获 `QuotaExceededError` 并持续提示告警，云同步与导出支持优先从内存汇总活动书目最新修改，状态栏清晰区分「编辑中 / 已存本机 / 待同步 / 同步失败 / 本机已满 / 冲突」。
+  - 剧情台 360ms 防抖保存绑定原书 `projectId` 与当时快照，切书、退出与页面隐藏前强制精确落盘，杜绝跨书串写；删卡改为定向逆向恢复并纳入普通编辑撤销记录，撤销删卡不再回退之后对其他卡片的编辑。
+
 ## v2.7.2 — 侧栏模块标题双行化防换行优化（2026-12-10）
 - **侧栏独立模块双行排版（[index.html](./public/index.html)、[workshop.css](./public/styles/workshop.css)、[app.js](./public/js/app.js)）**：
   - 将「卡片」「卷章剧情台」「视图」三个侧栏折叠标题块统一重构为上下双行结构：第一行仅展示图标、不换行大标题与激活圆点，第二行安静展示分类/统计小字（如 `7 类`、`1部 · 1卷 · 3章`、`4 项`），消除窄侧栏下「卷章剧情台」拆行问题。

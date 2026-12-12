@@ -424,8 +424,9 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /登场卷章/);
 
     const swJs = readText('public/sw.js');
-    assert.match(swJs, /CACHE_VERSION = '2\.7\.2'/);
+    assert.match(swJs, /CACHE_VERSION = '2\.8\.0'/);
     assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
+    assert.match(swJs, /'\.\/js\/core\/outline-persist\.js'/);
     assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
 
     assert.match(html, /class="sidebar-section-copy"/);
