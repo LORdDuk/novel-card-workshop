@@ -64,6 +64,20 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.project-card-switch-area/);
   });
 
+  it('activates clicked sidebar section page directly, keeps unique white highlight & uses soft hover wash', () => {
+    const css = readText('public/styles/workshop.css');
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /setExclusiveSidebarSection\(/);
+    assert.match(appJs, /syncSectionForView\(/);
+    assert.match(appJs, /lastStructureView:\s*'beats'/);
+    assert.match(appJs, /appState\.selectedCard\?\.editing/);
+    assert.match(css, /\.sidebar-section-toggle\.has-active\s*\{[^}]*background:\s*var\(--surface\)/);
+    assert.match(css, /\.sidebar-section-toggle:hover\s*\{[^}]*var\(--ink\)\s*5\.5%/);
+    assert.match(css, /\.nav-item:hover\s*\{[^}]*var\(--ink\)\s*5\.5%/);
+    assert.doesNotMatch(css, /has-open-section|:has\(/);
+    assert.doesNotMatch(appJs, /has-open-section/);
+  });
+
   it('projects-hub.js provides click-to-switch project cards and active project header pill', () => {
     const hubJs = readText('public/js/views/projects-hub.js');
     assert.match(hubJs, /data-switch-project="/);
@@ -424,7 +438,7 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /登场卷章/);
 
     const swJs = readText('public/sw.js');
-    assert.match(swJs, /CACHE_VERSION = '2\.9\.0'/);
+    assert.match(swJs, /CACHE_VERSION = '2\.9\.1'/);
     assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
     assert.match(swJs, /'\.\/js\/core\/outline-persist\.js'/);
     assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
@@ -449,7 +463,8 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.sidebar-section-toggle\[aria-expanded='true'\]\s+\.sidebar-section-meta/);
     assert.match(css, /\.overview-editorial-hero/);
     assert.match(css, /\.overview-book-cover/);
-    assert.match(css, /\.gallery-portrait-seal/);
+    assert.match(css, /\.gallery-role-tag/);
+    assert.doesNotMatch(css, /\.gallery-portrait-seal/);
     assert.match(css, /aspect-ratio:\s*3\s*\/\s*4/);
     assert.match(css, /aspect-ratio:\s*16\s*\/\s*10/);
     assert.match(css, /html\[data-plot-focus='true'\]\s+\.plot-focus-bar/);
@@ -464,7 +479,8 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
 
     const galleryJs = readText('public/js/views/gallery.js');
     assert.match(galleryJs, /const DECK_STAMPS =/);
-    assert.match(galleryJs, /gallery-portrait-seal/);
+    assert.match(galleryJs, /gallery-role-tag/);
+    assert.doesNotMatch(galleryJs, /gallery-portrait-seal/);
     assert.match(galleryJs, /gallery-card-thumb is-landscape/);
 
     const plotJs = readText('public/js/views/plot-studio.js');

@@ -156,19 +156,16 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
   const hasCover = Boolean(card.coverMediaId);
   const isChar = typeDef.key === 'char';
   const deckStamp = DECK_STAMPS[typeDef.key] || '卡';
-  const titleText = String(card.title || '').trim() || '未命名';
-  const firstGlyph = Array.from(titleText.replace(/^[《「【（(]/, ''))[0] || deckStamp;
   const thumbClass = isChar ? 'gallery-card-thumb is-portrait' : 'gallery-card-thumb is-landscape';
+  const roleTag = isChar && card.role && card.role !== topIdentity ? card.role : '';
 
   const mediaHtml = hasCover
     ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" decoding="async" />`
-    : isChar
-      ? `<div class="gallery-portrait-seal" aria-hidden="true"><span class="gallery-portrait-seal-char">${escapeHtml(firstGlyph)}</span><span class="gallery-portrait-seal-tag">${escapeHtml(card.role || '人物')}</span></div>`
-      : '';
+    : '';
 
   return `
     <article
-      class="gallery-card${hasCover ? ' has-media' : ''}${isChar && !hasCover ? ' has-seal-portrait' : ''}"
+      class="gallery-card${hasCover ? ' has-media' : ''}"
       data-deck="${escapeHtml(typeDef.key)}"
       tabindex="0"
       role="button"
@@ -186,7 +183,10 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
       <div class="gallery-card-body">
         ${mediaHtml}
         <div class="gallery-card-text">
-          <h2 class="gallery-card-title" title="${escapeHtml(card.title || '(未命名)')}">${escapeHtml(card.title || '(未命名)')}</h2>
+          <div class="gallery-card-title-row">
+            <h2 class="gallery-card-title" title="${escapeHtml(card.title || '(未命名)')}">${escapeHtml(card.title || '(未命名)')}</h2>
+            ${roleTag ? `<span class="gallery-role-tag">${escapeHtml(roleTag)}</span>` : ''}
+          </div>
           <p class="gallery-card-summary">${escapeHtml(summary)}</p>
         </div>
       </div>

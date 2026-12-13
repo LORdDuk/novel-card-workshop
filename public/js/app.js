@@ -297,6 +297,7 @@ const appState = {
   notionSource: 'none',
   demoMode: false,
   activeView: 'overview',
+  lastStructureView: 'beats',
   activeDeck: 'char',
   selectedCard: null,
   beatTrackMode: 'narrative',
@@ -423,6 +424,26 @@ function saveSidebarSectionsPrefs(sections) {
     );
   } catch {
     // ignore storage errors
+  }
+}
+
+function setExclusiveSidebarSection(openKey = null) {
+  appState.sidebarSections.decks = openKey === 'decks';
+  appState.sidebarSections.plot = openKey === 'plot';
+  appState.sidebarSections.views = openKey === 'views';
+  saveSidebarSectionsPrefs(appState.sidebarSections);
+}
+
+function syncSectionForView(viewKey) {
+  if (viewKey === 'gallery') {
+    setExclusiveSidebarSection('decks');
+  } else if (viewKey === 'plot') {
+    setExclusiveSidebarSection('plot');
+  } else if (['beats', 'matrix', 'graph', 'radar'].includes(viewKey)) {
+    appState.lastStructureView = viewKey;
+    setExclusiveSidebarSection('views');
+  } else {
+    setExclusiveSidebarSection(null);
   }
 }
 
@@ -941,6 +962,7 @@ function switchProject(projectId, targetView = 'overview') {
   appState.mobileFilterDrawerOpen = false;
   appState.filters = { query: '', maturity: '', realm: '', campId: '' };
   appState.activeView = targetView || 'overview';
+  syncSectionForView(appState.activeView);
 
   const fallback = target.source === 'primary' ? appState.baseSnapshot : null;
   const loaded = loadProjectData(target, fallback);
@@ -1299,8 +1321,7 @@ function renderSidebarPlotTree(outlineStats) {
   const openScope = (kind, id = '', extra = {}) => {
     appState.selectedCard = null;
     appState.activeView = 'plot';
-    appState.sidebarSections.plot = true;
-    saveSidebarSectionsPrefs(appState.sidebarSections);
+    setExclusiveSidebarSection('plot');
     appState.plotUi = {
       ...(appState.plotUi || createDefaultPlotUi()),
       selectedKind: kind,
@@ -1731,6 +1752,7 @@ function renderSidebar() {
       appState.selectedCard = null;
       appState.activeView = 'gallery';
       appState.activeDeck = btn.dataset.navDeck;
+      setExclusiveSidebarSection('decks');
       setMobileMenuOpen(false);
       renderWorkspace();
     });
@@ -1790,6 +1812,7 @@ function renderWorkspace() {
       appState.activeView = 'gallery';
       appState.activeDeck = deckKey;
       appState.mobileFilterDrawerOpen = false;
+      syncSectionForView('gallery');
       renderWorkspace();
       document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
       window.scrollTo({ top: 0 });
@@ -1797,6 +1820,7 @@ function renderWorkspace() {
     setView: (viewKey) => {
       appState.selectedCard = null;
       appState.activeView = viewKey;
+      syncSectionForView(viewKey);
       renderWorkspace();
       document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
       window.scrollTo({ top: 0 });
@@ -1804,6 +1828,7 @@ function renderWorkspace() {
     openInGraph: (cardId, lens = null) => {
       appState.selectedCard = null;
       appState.activeView = 'graph';
+      syncSectionForView('graph');
       if (!appState.graphRuntime) {
         appState.graphRuntime = {
           lens: 'power',
@@ -2059,8 +2084,7 @@ function renderWorkspace() {
       appState.outline = working;
       appState.selectedCard = null;
       appState.activeView = 'plot';
-      appState.sidebarSections.plot = true;
-      saveSidebarSectionsPrefs(appState.sidebarSections);
+      setExclusiveSidebarSection('plot');
       appState.plotUi = {
         ...createDefaultPlotUi(),
         selectedKind: found?.chapter ? 'chapter' : 'overview',
@@ -2110,8 +2134,7 @@ function renderWorkspace() {
       appState.outline = working;
       appState.selectedCard = null;
       appState.activeView = 'plot';
-      appState.sidebarSections.plot = true;
-      saveSidebarSectionsPrefs(appState.sidebarSections);
+      setExclusiveSidebarSection('plot');
       appState.plotUi = {
         ...(appState.plotUi || createDefaultPlotUi()),
         selectedKind: chapterId ? 'chapter' : volumeId ? 'volume' : partId ? 'part' : 'overview',
@@ -2151,8 +2174,7 @@ function renderWorkspace() {
       pushUndoSnapshot('从节拍生成卷章目录');
       const seeded = seedOutlineFromBeats(appState.cards, appState.dictionary);
       appState.outline = seeded;
-      appState.sidebarSections.plot = true;
-      saveSidebarSectionsPrefs(appState.sidebarSections);
+      setExclusiveSidebarSection('plot');
       appState.plotUi = createDefaultPlotUi();
       persistRealDraftIfNeeded();
       const chCount = seeded.parts.reduce(
@@ -2790,8 +2812,10 @@ function reloadFromOtherTabStorage() {
 function bindGlobalEvents() {
   document.querySelectorAll('.sidebar [data-view]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const targetView = btn.dataset.view;
       appState.selectedCard = null;
-      appState.activeView = btn.dataset.view;
+      appState.activeView = targetView;
+      syncSectionForView(targetView);
       setMobileMenuOpen(false);
       renderWorkspace();
     });
@@ -2827,9 +2851,44 @@ function bindGlobalEvents() {
     btn.addEventListener('click', () => {
       const key = btn.dataset.sidebarSection;
       if (!(key in appState.sidebarSections)) return;
-      appState.sidebarSections[key] = !appState.sidebarSections[key];
-      saveSidebarSectionsPrefs(appState.sidebarSections);
-      renderSidebar();
+
+      const isCurrentSection =
+        key === 'decks'
+          ? Boolean(appState.selectedCard) || appState.activeView === 'gallery'
+          : key === 'plot'
+            ? !appState.selectedCard && appState.activeView === 'plot'
+            : !appState.selectedCard && ['beats', 'matrix', 'graph', 'radar'].includes(appState.activeView);
+
+      if (isCurrentSection) {
+        const nextOpen = !appState.sidebarSections[key];
+        setExclusiveSidebarSection(nextOpen ? key : null);
+        renderSidebar();
+        return;
+      }
+
+      if (appState.selectedCard?.editing) {
+        setExclusiveSidebarSection(key);
+        renderSidebar();
+        return;
+      }
+
+      appState.selectedCard = null;
+      if (key === 'decks') {
+        appState.activeView = 'gallery';
+        appState.activeDeck = appState.activeDeck || 'char';
+        setExclusiveSidebarSection('decks');
+      } else if (key === 'plot') {
+        appState.activeView = 'plot';
+        setExclusiveSidebarSection('plot');
+      } else if (key === 'views') {
+        const targetView = appState.lastStructureView || 'beats';
+        appState.activeView = targetView;
+        setExclusiveSidebarSection('views');
+      }
+      setMobileMenuOpen(false);
+      renderWorkspace();
+      document.getElementById('workspace-main')?.scrollTo?.({ top: 0 });
+      window.scrollTo({ top: 0 });
     });
   });
 
