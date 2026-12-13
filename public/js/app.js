@@ -192,12 +192,40 @@ function createDefaultPlotUi() {
     poolQuery: '',
     poolOnlyUnslotted: false,
     showWrap: false,
+    focusMode: false,
     scenePickerId: null,
     leftDrawerOpen: false,
     rightDrawerOpen: false,
     inlineAdd: null,
     editingNode: null
   };
+}
+
+let saveSealFlashTimer = null;
+
+function triggerSaveSealFlash() {
+  if (appState.demoMode || appState.storageBlocked || appState.localPersistFailed) return;
+  const el = document.getElementById('save-seal-flash');
+  if (!el) return;
+  el.classList.add('is-visible');
+  if (saveSealFlashTimer) clearTimeout(saveSealFlashTimer);
+  saveSealFlashTimer = setTimeout(() => {
+    saveSealFlashTimer = null;
+    document.getElementById('save-seal-flash')?.classList.remove('is-visible');
+  }, 1800);
+}
+
+function syncPlotFocusModeAttr() {
+  const activeFocus =
+    !appState.selectedCard &&
+    appState.activeView === 'plot' &&
+    appState.plotUi?.selectedKind === 'chapter' &&
+    Boolean(appState.plotUi?.focusMode);
+  if (activeFocus) {
+    document.documentElement.dataset.plotFocus = 'true';
+  } else {
+    delete document.documentElement.dataset.plotFocus;
+  }
 }
 
 const outlineSaver = createDebouncedProjectSaver({
@@ -554,6 +582,7 @@ async function flushCloudWorkspaceSave({ force = false, keepalive = false, manua
       saveCloudSyncMeta({ revision: rev, updatedAt: updAt, dirty: false });
       renderStorageAlertBanner();
       renderSidebar();
+      triggerSaveSealFlash();
       const isLocalFile = appState.workspaceStorage === 'local-file';
       if (manualToast) {
         showToast(
@@ -812,6 +841,7 @@ function persistRealDraftIfNeeded() {
   if (refreshed.length > 0) {
     appState.projects = refreshed;
   }
+  triggerSaveSealFlash();
   scheduleCloudWorkspaceSave();
   return { ok: true, quotaExceeded: false };
 }
@@ -1817,6 +1847,7 @@ function renderWorkspace() {
       }),
     openLightbox: (url, caption) => openImageLightbox(url, caption),
     getProjectTitle: () => getActiveProjectTitle(),
+    getActiveProject: () => getActiveProject(),
     getBaseline: () => getCurrentBaseline(),
     switchProject: (projectId, targetView = 'overview') => switchProject(projectId, targetView),
     openCreateProjectModal: () => openCreateProjectFlow(),
@@ -2220,6 +2251,7 @@ function renderWorkspace() {
       break;
   }
   } finally {
+    syncPlotFocusModeAttr();
     syncQuickCaptureFabVisibility();
   }
 }
@@ -2905,6 +2937,13 @@ function bindGlobalEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       setMobileMenuOpen(false);
+      const authVisible = !document.getElementById('auth-screen')?.classList.contains('hidden');
+      const modalOpen = !document.getElementById('modal-backdrop')?.classList.contains('hidden');
+      const searchOpen = Boolean(document.getElementById('gsearch-backdrop'));
+      if (!authVisible && !modalOpen && !searchOpen && appState.plotUi?.focusMode) {
+        appState.plotUi.focusMode = false;
+        renderWorkspace();
+      }
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {

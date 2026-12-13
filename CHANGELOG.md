@@ -2,6 +2,16 @@
 
 本项目遵循语义化版本规范，所有核心演进与安全更新记录如下：
 
+## v2.9.0 — 纸墨美术与创作案头升级版（2026-12-13）
+- **隐式无框侧栏（[workshop.css](./public/styles/workshop.css)、[index.html](./public/index.html)）**：
+  - 侧栏「卡片」「卷章剧情台」「视图」收起且非激活态时隐藏外框、分类计数小字与展开小箭头，呈纯净纸面导航；仅点击展开或进入对应视图后，才浮现宣纸立体框体、次级计数与箭头指引。
+- **创作案头首页重塑（[overview.js](./public/js/views/overview.js)、[app.js](./public/js/app.js)）**：
+  - 全页以 2px 朱砂脊线的主视觉「创作案头」领衔：左侧 `3:4` 作品书封（支持真封或宣纸竖排藏书小印占位）、中部「正在编排」当前章节直达入口、右侧细线分隔「章末钩子」提示；中段采用无框细线双栏呈现「今日案头 · 最近编辑便签」与双标记「待处理事项」；底部收拢瘦身定稿进度条与七类设定档案快捷条。
+- **统一卡片视觉与克制用色（[gallery.js](./public/js/views/gallery.js)、[card-detail.js](./public/js/views/card-detail.js)、[radar.js](./public/js/views/radar.js)）**：
+  - 统一人物 `3:4` 肖像框（无图时呈现宣纸单字肖像铭牌）与地点/势力/规则/阵营 `16:10` 横幅比例，全卡配属柔和单字角印；将伏笔雷达去框化为高留白「伏笔账本」，朱砂色收束用于当前选中、主按钮、避讳命中与高危欠回收伏笔。
+- **卷章剧情台「专注编排」与诚实「已落笔」印章（[plot-studio.js](./public/js/views/plot-studio.js)、[app.js](./public/js/app.js)）**：
+  - 章节工具栏新增「专注编排」（`Esc` 一键退出），隐藏侧栏与右侧卡片池并将稿纸居中至舒适阅写宽度（`16px / 1.95` 行距）；在左侧状态栏尾部新增 `已落笔` 朱砂印章微反馈，严格在确认真实落盘/云端同步成功时亮起，保留 `v2.8.0` 全部防丢稿诚实告警。
+
 ## v2.8.0 — 数据安全、并发原子校验与防丢稿加固版（2026-12-12）
 - **读取/解密失败保护与原子并发锁（[workspace-store.mjs](./lib/workspace-store.mjs)、[server.mjs](./server.mjs)、[router.mjs](./lib/router.mjs)）**：
   - 严格区分「文件/记录不存在」与「JSON 损坏 / 密钥不匹配解密失败 / 存储访问异常」：遇到损坏或解密失败明确返回 HTTP `500` 错误码（`WORKSPACE_CORRUPTED` / `WORKSPACE_DECRYPT_FAILED`）并阻断自动覆盖写入，前端展示恢复与内存备份提示条。

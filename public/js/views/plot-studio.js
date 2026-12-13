@@ -997,6 +997,20 @@ function renderChapterCenterMarkup(outline, state, plotUi, ctx, cardIndex) {
 
   return `
     <div class="plot-center-inner">
+      <div class="plot-focus-bar" aria-label="专注编排顶栏">
+        <div class="plot-focus-bar-left">
+          <span class="plot-focus-crumb">${escapeHtml(part.title)} › ${escapeHtml(volume.title)} › 第 ${escapeHtml(ch.number)} 章</span>
+          <span class="plot-taboo-badge ${
+            checkTabooWords(collectChapterTabooText(ch), state.dictionary?.tabooWords || []).length > 0 ? 'is-warn' : 'is-ok'
+          }" data-plot-focus-taboo>${
+            checkTabooWords(collectChapterTabooText(ch), state.dictionary?.tabooWords || []).length > 0
+              ? '⚠ 命中避讳词'
+              : '✓ 避讳词通过'
+          }</span>
+        </div>
+        <button type="button" class="btn btn-sm" data-plot-toggle-focus aria-pressed="${plotUi.focusMode ? 'true' : 'false'}">退出专注 (Esc)</button>
+      </div>
+
       <!-- 顶层部/卷/章面包屑与章节跳转 -->
       <nav class="plot-level-bar" aria-label="卷章层级导航">
         <div class="plot-breadcrumb">
@@ -1013,6 +1027,13 @@ function renderChapterCenterMarkup(outline, state, plotUi, ctx, cardIndex) {
           <span class="plot-crumb-current-pill"><span class="splot-level-tag is-chap">章</span> 第 ${escapeHtml(ch.number)} 章</span>
         </div>
         <div class="plot-sibling-nav">
+          <button
+            type="button"
+            class="btn btn-sm plot-focus-toggle-btn${plotUi.focusMode ? ' is-active' : ''}"
+            data-plot-toggle-focus
+            aria-pressed="${plotUi.focusMode ? 'true' : 'false'}"
+            title="隐藏侧栏与卡池，专注正文与场景推演（Esc 退出）"
+          >${plotUi.focusMode ? '退出专注' : '专注编排'}</button>
           <button
             type="button"
             class="btn btn-sm"
@@ -1734,18 +1755,28 @@ function bindPlotStudioEvents(container, state, actions, outline, plotUi, ctx, c
   const ch = ctx.chapter;
 
   const refreshLiveTabooDom = () => {
-    const badge = document.getElementById('plot-taboo-badge');
-    if (!badge) return;
     const hits = checkTabooWords(collectChapterTabooText(ch), state.dictionary?.tabooWords || []);
-    if (hits.length > 0) {
-      const words = hits.map((h) => h.word).filter(Boolean).join('、');
-      badge.className = 'plot-taboo-badge is-warn';
-      badge.textContent = `⚠ 命中避讳词：${words}`;
-    } else {
-      badge.className = 'plot-taboo-badge is-ok';
-      badge.textContent = '✓ 避讳词通过';
+    const words = hits.map((h) => h.word).filter(Boolean).join('、');
+    const cls = hits.length > 0 ? 'plot-taboo-badge is-warn' : 'plot-taboo-badge is-ok';
+    const text = hits.length > 0 ? `⚠ 命中避讳词：${words}` : '✓ 避讳词通过';
+    const badge = document.getElementById('plot-taboo-badge');
+    if (badge) {
+      badge.className = cls;
+      badge.textContent = text;
+    }
+    const focusBadge = container.querySelector('[data-plot-focus-taboo]');
+    if (focusBadge) {
+      focusBadge.className = cls;
+      focusBadge.textContent = text;
     }
   };
+
+  container.querySelectorAll('[data-plot-toggle-focus]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      plotUi.focusMode = !plotUi.focusMode;
+      actions.rerenderCurrentView?.();
+    });
+  });
 
   container.querySelector('[data-plot-ch-status]')?.addEventListener('change', (e) => {
     const { nextOutline } = updateOutlineNode(outline, 'chapter', ch.id, { status: e.target.value });

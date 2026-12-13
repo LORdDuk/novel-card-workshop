@@ -15,8 +15,19 @@ import {
   renderClueStatusIndicator,
   renderMaturityIndicator
 } from '../utils/dom.js';
+import { mediaUrl } from '../utils/media.js';
 
 const DECK_ORDER = ['char', 'camp', 'fac', 'loc', 'rule', 'beat', 'clue'];
+
+const DECK_STAMPS = {
+  char: '人',
+  camp: '阵',
+  fac: '势',
+  loc: '地',
+  rule: '器',
+  beat: '节',
+  clue: '伏'
+};
 
 const DECK_DESCS = {
   char: '欲望、恐惧、信息盲区与表面/实际双面阵营',
@@ -149,7 +160,93 @@ function collectRecentDeskCards(state, cardIndex, limit = 4) {
   return picked;
 }
 
+function pickHeroChapter(state) {
+  const parts = Array.isArray(state.outline?.parts) ? state.outline.parts : [];
+  let partCount = parts.length;
+  let volCount = 0;
+  let chCount = 0;
+  const allChapters = [];
+  const preferredId = state.plotUi?.selectedChapterId || '';
+  let preferredCtx = null;
+
+  for (const part of parts) {
+    const vols = Array.isArray(part.volumes) ? part.volumes : [];
+    volCount += vols.length;
+    for (const volume of vols) {
+      const chs = Array.isArray(volume.chapters) ? volume.chapters : [];
+      chCount += chs.length;
+      for (const chapter of chs) {
+        const entry = { part, volume, chapter };
+        if (preferredId && chapter.id === preferredId) preferredCtx = entry;
+        allChapters.push(entry);
+      }
+    }
+  }
+
+  let picked = preferredCtx;
+  if (!picked && allChapters.length > 0) {
+    const dated = [...allChapters].sort(
+      (a, b) => (Date.parse(b.chapter.updatedAt || '') || 0) - (Date.parse(a.chapter.updatedAt || '') || 0)
+    );
+    picked = dated[0] || allChapters[0];
+  }
+
+  return {
+    part: picked?.part || null,
+    volume: picked?.volume || null,
+    chapter: picked?.chapter || null,
+    stats: { partCount, volCount, chCount }
+  };
+}
+
+function getHeroChapterExcerpt(chapter) {
+  if (!chapter) return '';
+  if (String(chapter.summary || '').trim()) return chapter.summary.trim();
+  const scenes = Array.isArray(chapter.scenes) ? chapter.scenes : [];
+  for (const sc of scenes) {
+    const snippet = String(sc.plot || sc.turn || '').trim();
+    if (snippet) return snippet;
+  }
+  return String(chapter.goalConflictOutcome || '').trim() || '本章尚在起笔构思，可点击右侧卡片或直接进入场景推演。';
+}
+
+function renderBookCoverFrame(projectTitle, activeProject, isDemo) {
+  const cleanName = String(projectTitle || '未命名新作').replace(/^[《「【]+|[》」】]+$/g, '').trim() || '未命名';
+  const sealGlyph = Array.from(cleanName)[0] || '卷';
+  const hasCover = !isDemo && Boolean(activeProject?.coverMediaId);
+  const canEditCover = !isDemo && Boolean(activeProject?.id);
+
+  const innerHtml = hasCover
+    ? `<img class="overview-cover-img" src="${escapeHtml(mediaUrl(activeProject.coverMediaId))}" alt="${escapeHtml(projectTitle)}封面" />`
+    : `
+      <span class="overview-cover-spine" aria-hidden="true"></span>
+      <span class="overview-cover-vertical">${escapeHtml(cleanName)}</span>
+      <span class="overview-cover-seal" aria-hidden="true">${escapeHtml(sealGlyph)}</span>
+    `;
+
+  if (canEditCover) {
+    return `
+      <button
+        type="button"
+        class="overview-book-cover${hasCover ? ' has-image' : ' is-placeholder'}"
+        id="ov-edit-cover"
+        title="点击上传或更换作品封面"
+      >
+        ${innerHtml}
+      </button>
+    `;
+  }
+
+  return `
+    <div class="overview-book-cover${hasCover ? ' has-image' : ' is-placeholder'}" aria-label="${escapeHtml(projectTitle)}">
+      ${innerHtml}
+    </div>
+  `;
+}
+
 function renderEmptyOverview(container, state, actions, projectTitle) {
+  const activeProject = actions.getActiveProject ? actions.getActiveProject() : null;
+  const coverHtml = renderBookCoverFrame(projectTitle, activeProject, state.demoMode);
   const deckTilesHtml = DECK_ORDER.map((key) => {
     const typeDef = getCardType(key);
     if (!typeDef) return '';
@@ -157,7 +254,10 @@ function renderEmptyOverview(container, state, actions, projectTitle) {
       <div class="overview-deck-tile is-empty" data-deck="${escapeHtml(key)}">
         <button type="button" class="overview-tile-main" data-open-deck="${escapeHtml(key)}">
           <div class="overview-tile-top">
-            <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>
+            <span class="overview-tile-name-wrap">
+              <span class="overview-deck-stamp" aria-hidden="true">${escapeHtml(DECK_STAMPS[key] || '卡')}</span>
+              <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>
+            </span>
             <span class="overview-tile-num tabular-nums">0</span>
           </div>
           <p class="overview-tile-sub">${escapeHtml(DECK_DESCS[key] || '')}</p>
@@ -180,12 +280,11 @@ function renderEmptyOverview(container, state, actions, projectTitle) {
     <header class="page-header">
       <div class="page-title-block">
         <div class="page-title-row">
-          <h1 class="page-title">${escapeHtml(projectTitle)}</h1>
-          <span class="page-count">案头总览</span>
+          <h1 class="page-title">${escapeHtml(projectTitle)} · 创作案头</h1>
           ${state.demoMode ? '<span class="pill-tag">示例沙盒</span>' : ''}
         </div>
         <p class="page-desc">
-          七类核心设定维度与四大结构透视视图，让人物动机、势力关系、双轨时间线与伏笔回收各自归位。
+          立卷起笔：先落定人物、舞台与一则开篇伏笔，或直接打开卷章剧情台铺排大纲。
         </p>
       </div>
       <div class="header-actions">
@@ -198,59 +297,43 @@ function renderEmptyOverview(container, state, actions, projectTitle) {
       </div>
     </header>
 
-    <section class="overview-block">
+    <section class="overview-editorial-hero is-empty" aria-label="创作起笔">
+      <div class="overview-hero-cover-col">
+        ${coverHtml}
+      </div>
+      <div class="overview-hero-main">
+        <div class="overview-hero-kicker">
+          <span class="overview-eyebrow">卷首待开</span>
+          <span class="overview-hero-crumb">新书筹备</span>
+        </div>
+        <h2 class="overview-hero-title">尚无正文卡片，从第一张人物或第一章大纲落笔</h2>
+        <p class="overview-hero-summary">
+          你可以先建立核心角色、划分部/卷/章并装入卡片推演剧情，或先载入《潮汐纪事》示例沙盒体会全套联动视图。
+        </p>
+        <div class="overview-hero-actions">
+          <button type="button" class="btn btn-primary" data-open-plot-overview>打开卷章剧情台 →</button>
+          <button type="button" class="btn btn-sm" id="ov-empty-create-char-hero">创建人物卡</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="overview-block" aria-label="七类设定维度">
       <div class="overview-block-head">
-        <h2 class="section-heading">七类设定维度</h2>
-        <span class="overview-head-note">点击卡片进入画廊，或点右侧直接新建</span>
+        <h2 class="section-heading">设定档案</h2>
+        <span class="overview-head-note">点击分类进入画廊，或点右侧直接起笔</span>
       </div>
       <div class="overview-deck-grid">
         ${deckTilesHtml}
       </div>
     </section>
-
-    <section class="overview-section">
-      <div class="overview-block-head">
-        <h2 class="section-heading">四大结构工作台</h2>
-        <span class="overview-head-note">随卡片积累自动联动</span>
-      </div>
-      <div class="overview-list">
-        <button type="button" class="overview-row" data-jump-view="beats">
-          <span class="overview-row-main">
-            <strong>双轨排章板</strong>
-            <span class="overview-row-sub">分开排列叙述拍序（写给读者看的顺序）与世界内真实时间线</span>
-          </span>
-          <span class="overview-row-meta">进入视图</span>
-        </button>
-        <button type="button" class="overview-row" data-jump-view="matrix">
-          <span class="overview-row-main">
-            <strong>势力×阵营矩阵</strong>
-            <span class="overview-row-sub">横向对照公开立场、隐秘议程与双面暗桩归属</span>
-          </span>
-          <span class="overview-row-meta">进入视图</span>
-        </button>
-        <button type="button" class="overview-row" data-jump-view="graph">
-          <span class="overview-row-main">
-            <strong>分层关系图谱</strong>
-            <span class="overview-row-sub">切换「权力与人物 / 人物与舞台 / 剧情与伏笔 / 单卡透视」四重视角</span>
-          </span>
-          <span class="overview-row-meta">进入视图</span>
-        </button>
-        <button type="button" class="overview-row" data-jump-view="radar">
-          <span class="overview-row-main">
-            <strong>伏笔雷达</strong>
-            <span class="overview-row-sub">追踪已埋设但尚未绑定回收节拍的悬念与架构缺口</span>
-          </span>
-          <span class="overview-row-meta">进入视图</span>
-        </button>
-      </div>
-    </section>
   `;
 
-  bindOverviewEvents(container, actions);
+  bindOverviewEvents(container, actions, activeProject);
 }
 
 export function renderOverviewView(container, state, actions) {
   const projectTitle = actions.getProjectTitle ? actions.getProjectTitle() : '《未命名新作》';
+  const activeProject = actions.getActiveProject ? actions.getActiveProject() : null;
   const totalCards = CARD_TYPES.reduce((sum, t) => sum + (state.cards[t.key]?.length || 0), 0);
 
   if (totalCards === 0) {
@@ -271,10 +354,13 @@ export function renderOverviewView(container, state, actions) {
     const list = state.cards[key] || [];
     const subStat = getDeckSecondaryStat(key, list, state.cards);
     return `
-      <div class="overview-deck-tile" data-deck="${escapeHtml(key)}">
+      <div class="overview-deck-tile${list.length === 0 ? ' is-empty' : ''}" data-deck="${escapeHtml(key)}">
         <button type="button" class="overview-tile-main" data-open-deck="${escapeHtml(key)}">
           <div class="overview-tile-top">
-            <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>
+            <span class="overview-tile-name-wrap">
+              <span class="overview-deck-stamp" aria-hidden="true">${escapeHtml(DECK_STAMPS[key] || '卡')}</span>
+              <span class="overview-tile-name">${escapeHtml(typeDef.name)}</span>
+            </span>
             <span class="overview-tile-num tabular-nums">${list.length}</span>
           </div>
           <p class="overview-tile-sub">${escapeHtml(subStat)}</p>
@@ -292,7 +378,7 @@ export function renderOverviewView(container, state, actions) {
     `;
   }).join('');
 
-  // 1. 架构诊断项
+  // 1. 待处理事项：未闭环伏笔、双面暗桩、避讳词命中、孤立卡片
   const clues = state.cards.clue || [];
   const unresolvedClues = clues.filter(
     (cl) =>
@@ -324,258 +410,203 @@ export function renderOverviewView(container, state, actions) {
     }
   }
 
-  const diagnosticGroupsHtml = [];
+  const todoRows = [];
 
-  if (unresolvedClues.length > 0) {
-    diagnosticGroupsHtml.push(`
-      <div class="overview-diag-group">
-        <div class="overview-diag-label">未闭环伏笔与待拍板（${unresolvedClues.length}）</div>
-        <div class="overview-list">
-          ${unresolvedClues
-            .slice(0, 5)
-            .map((cl) => {
-              const noPayoff = !cl.payoffBeatIds || cl.payoffBeatIds.length === 0;
-              return `
-                <button type="button" class="overview-row" data-open-card="clue:${escapeHtml(cl.id)}">
-                  <span class="overview-row-main">
-                    <strong>${escapeHtml(cl.title)}</strong>
-                    ${cl.priority ? `<span class="overview-row-sub">${escapeHtml(cl.priority)}</span>` : ''}
-                  </span>
-                  <span class="overview-row-right">
-                    ${noPayoff ? '<span class="accent-tag">未绑回收节拍</span>' : ''}
-                    ${renderClueStatusIndicator(cl.status)}
-                  </span>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
+  for (const item of tabooHits.slice(0, 3)) {
+    todoRows.push(`
+      <button type="button" class="overview-todo-row is-critical" data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}">
+        <span class="overview-todo-mark" aria-hidden="true">▲</span>
+        <span class="overview-todo-body">
+          <strong>${escapeHtml(item.card.title)}</strong>
+          <span>${escapeHtml(item.typeName)} · 避讳词命中：${escapeHtml(item.hits.map((h) => h.word).join('、'))}</span>
+        </span>
+        <span class="overview-todo-tag is-critical">避讳复核</span>
+      </button>
+    `);
+  }
+
+  for (const cl of unresolvedClues.slice(0, 4)) {
+    const noPayoff = !cl.payoffBeatIds || cl.payoffBeatIds.length === 0;
+    const isCritical = noPayoff || String(cl.priority || '').startsWith('P0');
+    todoRows.push(`
+      <button type="button" class="overview-todo-row${isCritical ? ' is-critical' : ''}" data-open-card="clue:${escapeHtml(cl.id)}">
+        <span class="overview-todo-mark" aria-hidden="true">${isCritical ? '▲' : '◆'}</span>
+        <span class="overview-todo-body">
+          <strong>${escapeHtml(cl.title)}</strong>
+          <span>${escapeHtml([cl.priority, noPayoff ? '尚未绑定回收节拍' : cl.status || '待拍板'].filter(Boolean).join(' · '))}</span>
+        </span>
+        <span class="overview-todo-side">${renderClueStatusIndicator(cl.status)}</span>
+      </button>
+    `);
+  }
+
+  for (const ch of doubleAgents.slice(0, 2)) {
+    const surf = cardIndex.get(ch.surfaceCampId)?.title || '未定';
+    const act = cardIndex.get(ch.actualCampId)?.title || '未定';
+    todoRows.push(`
+      <div class="overview-todo-row-split">
+        <button type="button" class="overview-todo-split-btn" data-open-card="char:${escapeHtml(ch.id)}">
+          <span class="overview-todo-mark is-info" aria-hidden="true">◆</span>
+          <span class="overview-todo-body">
+            <strong>${escapeHtml(ch.title)}（暗桩）</strong>
+            <span>表面：${escapeHtml(surf)} → 实际：${escapeHtml(act)}</span>
+          </span>
+        </button>
+        <button type="button" class="text-link-btn" data-open-graph="power:${escapeHtml(ch.id)}">图谱</button>
       </div>
     `);
   }
 
-  if (doubleAgents.length > 0) {
-    diagnosticGroupsHtml.push(`
-      <div class="overview-diag-group">
-        <div class="overview-diag-label">双面暗桩角色（${doubleAgents.length}）</div>
-        <div class="overview-list">
-          ${doubleAgents
-            .map((ch) => {
-              const surf = cardIndex.get(ch.surfaceCampId)?.title || '未定';
-              const act = cardIndex.get(ch.actualCampId)?.title || '未定';
-              return `
-                <div class="overview-row-split">
-                  <button type="button" class="overview-row-split-main" data-open-card="char:${escapeHtml(ch.id)}">
-                    <strong>${escapeHtml(ch.title)}</strong>
-                    <span class="overview-row-sub">表面：${escapeHtml(surf)} → 实际：${escapeHtml(act)}</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="text-link-btn"
-                    data-open-graph="power:${escapeHtml(ch.id)}"
-                  >图谱查看</button>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
+  for (const item of isolatedCards.slice(0, 3)) {
+    todoRows.push(`
+      <button type="button" class="overview-todo-row" data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}">
+        <span class="overview-todo-mark is-muted" aria-hidden="true">◇</span>
+        <span class="overview-todo-body">
+          <strong>${escapeHtml(item.card.title)}</strong>
+          <span>${escapeHtml(item.typeName)} · 暂未建立关联</span>
+        </span>
+        <span class="overview-row-meta">补充关联</span>
+      </button>
     `);
   }
 
-  if (tabooHits.length > 0) {
-    const shownTaboo = tabooHits.slice(0, 4);
-    diagnosticGroupsHtml.push(`
-      <div class="overview-diag-group">
-        <div class="overview-diag-label">避讳词提示（${tabooHits.length}）</div>
-        <div class="overview-list">
-          ${shownTaboo
-            .map(
-              (item) => `
-              <button type="button" class="overview-row" data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}">
-                <span class="overview-row-main">
-                  <strong>${escapeHtml(item.card.title)}</strong>
-                  <span class="overview-row-sub">${escapeHtml(item.typeName)} · 命中：${escapeHtml(
-                    item.hits.map((h) => h.word).join('、')
-                  )}</span>
-                </span>
-                <span class="accent-tag">需复核</span>
-              </button>
-            `
-            )
-            .join('')}
-        </div>
-        ${
-          tabooHits.length > shownTaboo.length
-            ? `<div class="overview-diag-more">其余 ${tabooHits.length - shownTaboo.length} 张暂未列出</div>`
-            : ''
-        }
-      </div>
-    `);
-  }
+  const todoHtml =
+    todoRows.length > 0
+      ? `<div class="overview-todo-list">${todoRows.join('')}</div>`
+      : '<p class="overview-clean-note">设定结构齐整：无悬空伏笔、无避讳词命中，全库已自然咬合。</p>';
 
-  if (isolatedCards.length > 0) {
-    const shownIsolated = isolatedCards.slice(0, 5);
-    diagnosticGroupsHtml.push(`
-      <div class="overview-diag-group">
-        <div class="overview-diag-label">孤立卡片 · 暂未建立关联（${isolatedCards.length}）</div>
-        <div class="overview-list">
-          ${shownIsolated
-            .map(
-              (item) => `
-              <button type="button" class="overview-row" data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}">
-                <span class="overview-row-main">
-                  <strong>${escapeHtml(item.card.title)}</strong>
-                  <span class="overview-row-sub">${escapeHtml(item.typeName)}</span>
-                </span>
-                <span class="overview-row-meta">去补充关联</span>
-              </button>
-            `
-            )
-            .join('')}
-        </div>
-        ${
-          isolatedCards.length > shownIsolated.length
-            ? `<div class="overview-diag-more">其余 ${isolatedCards.length - shownIsolated.length} 张暂未列出</div>`
-            : ''
-        }
-      </div>
-    `);
-  }
-
-  const diagnosticsBodyHtml =
-    diagnosticGroupsHtml.length > 0
-      ? diagnosticGroupsHtml.join('')
-      : '<p class="overview-clean-note">当前设定库结构完整：无悬空伏笔、无避讳词命中、无孤立卡片。</p>';
-
-  // 2. 章节与节拍时间线
-  const sortedBeats = [...(state.cards.beat || [])].sort(
-    (a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)
-  );
-  const topBeats = sortedBeats.slice(0, 6);
-  const timelineHtml =
-    topBeats.length > 0
+  // 2. 今日案头 · 最近编辑便签（保留断言兼容的标题与 recent-slip-card 类名，呈无框细线清单风格）
+  const recentSlips = collectRecentDeskCards(state, cardIndex, 5);
+  const recentSlipsHtml =
+    recentSlips.length > 0
       ? `
-      <div class="overview-list">
-        ${topBeats
-          .map(
-            (b) => `
-            <button type="button" class="overview-row" data-open-card="beat:${escapeHtml(b.id)}">
-              <span class="overview-beat-order tabular-nums">#${escapeHtml(b.order ?? '-')}</span>
-              <span class="overview-row-main">
-                <strong>${escapeHtml(b.title)}</strong>
-                <span class="overview-row-sub">${escapeHtml(
-                  [b.worldTrack || b.volume, b.inWorldTime, `登场 ${(b.charIds || []).length} 人`]
-                    .filter(Boolean)
-                    .join(' · ')
-                )}</span>
-              </span>
-              <span class="overview-row-right">${renderMaturityIndicator(b.maturity)}</span>
-            </button>
-          `
-          )
-          .join('')}
-      </div>
-    `
-      : '<p class="overview-clean-note">暂无章节节拍，可在上方新建或进入「双轨排章板」排布。</p>';
-
-  // 3. 阵营与势力版图
-  const camps = state.cards.camp || [];
-  const facs = state.cards.fac || [];
-  const chars = state.cards.char || [];
-  const campsHtml =
-    camps.length > 0
-      ? `
-      <div class="overview-list">
-        ${camps
-          .map((camp) => {
-            const linkedFacs = facs.filter((f) => f.campId === camp.id);
-            const facIdSet = new Set(linkedFacs.map((f) => f.id));
-            const linkedChars = chars.filter(
-              (ch) =>
-                ch.surfaceCampId === camp.id ||
-                ch.actualCampId === camp.id ||
-                (ch.factionIds || []).some((fid) => facIdSet.has(fid))
-            );
-            const campSpies = linkedChars.filter((ch) => isDoubleAgent(ch) && ch.actualCampId === camp.id).length;
+      <div class="recent-slips-ledger">
+        ${recentSlips
+          .map((item) => {
+            const typeDef = getCardType(item.typeKey);
+            const timeText = formatRelativeTime(item.touchedAt) || '案头常翻';
+            const subText = getRecentSlipSub(item.typeKey, item.card);
             return `
-              <button type="button" class="overview-row" data-open-card="camp:${escapeHtml(camp.id)}">
-                <span class="overview-row-main">
-                  <strong>${escapeHtml(camp.title)}</strong>
-                  <span class="overview-row-sub">${linkedFacs.length} 个势力 · ${linkedChars.length} 名相关角色${
-                    campSpies > 0 ? ` · 含 ${campSpies} 名实际暗桩` : ''
-                  }</span>
+              <button
+                type="button"
+                class="recent-slip-card"
+                data-deck="${escapeHtml(item.typeKey)}"
+                data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}"
+              >
+                <span class="recent-slip-stamp" aria-hidden="true">${escapeHtml(DECK_STAMPS[item.typeKey] || '卡')}</span>
+                <span class="recent-slip-main">
+                  <span class="recent-slip-title-row">
+                    <strong class="recent-slip-title" title="${escapeHtml(item.card.title || '(未命名)')}">${escapeHtml(
+                      item.card.title || '(未命名)'
+                    )}</strong>
+                    <span class="recent-slip-type">${escapeHtml(typeDef?.name || item.typeKey)}</span>
+                  </span>
+                  <span class="recent-slip-sub">${escapeHtml(subText)}</span>
                 </span>
-                <span class="overview-row-right">${renderMaturityIndicator(camp.maturity)}</span>
+                <span class="recent-slip-time tabular-nums">${escapeHtml(timeText)}</span>
               </button>
             `;
           })
           .join('')}
       </div>
     `
-      : '<p class="overview-clean-note">暂无阵营定义，建立阵营后可按立场统领旗下势力与人物。</p>';
+      : '<p class="overview-clean-note">暂无近期编辑记录，新建或打开任意卡片即会呈现在案头。</p>';
 
-  // 4. 结构视图快捷入口计数
+  // 3. 主视觉「正在编排」章节与「章末钩子」
+  const heroOutline = pickHeroChapter(state);
+  const sortedBeats = [...(state.cards.beat || [])].sort(
+    (a, b) => (Number(a.order) || 0) - (Number(b.order) || 0)
+  );
+  const topBeat = sortedBeats[0] || null;
   const activeClueCount = clues.filter((c) => c.status !== '已确认闭合' && c.status !== '已废弃归档').length;
-  const recentSlips = collectRecentDeskCards(state, cardIndex, 4);
-  const recentSlipsHtml =
-    recentSlips.length > 0
-      ? `
-      <section class="overview-recent-section" aria-label="今日案头 · 最近编辑便签">
-        <div class="overview-block-head">
-          <h2 class="section-heading">今日案头 · 最近编辑便签</h2>
-          <span class="overview-head-note">点开直接续写，跳过层级翻找</span>
-        </div>
-        <div class="recent-slips-grid">
-          ${recentSlips
-            .map((item) => {
-              const typeDef = getCardType(item.typeKey);
-              const timeText = formatRelativeTime(item.touchedAt) || '案头常翻';
-              const subText = getRecentSlipSub(item.typeKey, item.card);
-              return `
-                <button
-                  type="button"
-                  class="recent-slip-card"
-                  data-deck="${escapeHtml(item.typeKey)}"
-                  data-open-card="${escapeHtml(item.typeKey)}:${escapeHtml(item.card.id)}"
-                >
-                  <span class="recent-slip-top">
-                    <span class="recent-slip-code tabular-nums">${escapeHtml(
-                      item.card.code || typeDef?.name || item.typeKey
-                    )}</span>
-                    <span class="recent-slip-time">${escapeHtml(timeText)}</span>
-                  </span>
-                  <span class="recent-slip-title-row">
-                    <span class="recent-slip-dot" aria-hidden="true"></span>
-                    <strong class="recent-slip-title" title="${escapeHtml(item.card.title || '(未命名)')}">${escapeHtml(
-                      item.card.title || '(未命名)'
-                    )}</strong>
-                  </span>
-                  <span class="recent-slip-sub">${escapeHtml(subText)}</span>
-                </button>
-              `;
-            })
-            .join('')}
-        </div>
-      </section>
-    `
-      : '';
+  const camps = state.cards.camp || [];
+  const facs = state.cards.fac || [];
+  const coverHtml = renderBookCoverFrame(projectTitle, activeProject, state.demoMode);
+
+  let heroCenterHtml = '';
+  let heroHookTitle = '章末钩子';
+  let heroHookText = '';
+  let heroHookAction = '';
+
+  if (heroOutline.chapter) {
+    const ch = heroOutline.chapter;
+    const crumbText = [
+      heroOutline.part?.title,
+      heroOutline.volume?.title,
+      `第 ${ch.number ?? 1} 章`
+    ]
+      .filter(Boolean)
+      .join(' › ');
+    const relTime = formatRelativeTime(ch.updatedAt) || ch.status || '进行中';
+    heroCenterHtml = `
+      <div class="overview-hero-kicker">
+        <span class="overview-eyebrow">正在编排</span>
+        <span class="overview-hero-crumb">${escapeHtml(crumbText)}</span>
+        <span class="overview-hero-time tabular-nums">${escapeHtml(relTime)}</span>
+      </div>
+      <h2 class="overview-hero-title">${escapeHtml(ch.title || `第 ${ch.number ?? 1} 章`)}</h2>
+      <p class="overview-hero-summary">${escapeHtml(getHeroChapterExcerpt(ch))}</p>
+      <div class="overview-hero-actions">
+        <button type="button" class="btn btn-primary" data-open-plot-chapter="${escapeHtml(ch.id)}">
+          继续编排本章 →
+        </button>
+        <button type="button" class="btn btn-sm" data-open-plot-overview>
+          卷章总览（${heroOutline.stats.volCount}卷 ${heroOutline.stats.chCount}章）
+        </button>
+      </div>
+    `;
+    heroHookText = String(ch.hook || '').trim() || unresolvedClues[0]?.surfaceVsTruth || '本章尚未写下章末钩子，可在剧情台章级收束中补齐。';
+    if (String(ch.hook || '').trim()) {
+      heroHookAction = `<button type="button" class="text-link-btn" data-open-plot-chapter="${escapeHtml(ch.id)}">前往章级收束 →</button>`;
+    } else if (unresolvedClues[0]) {
+      heroHookAction = `<button type="button" class="text-link-btn" data-open-card="clue:${escapeHtml(unresolvedClues[0].id)}">查看关联伏笔 →</button>`;
+    }
+  } else if (topBeat) {
+    heroCenterHtml = `
+      <div class="overview-hero-kicker">
+        <span class="overview-eyebrow">正在编排</span>
+        <span class="overview-hero-crumb">${escapeHtml(topBeat.worldTrack || '主线')} · 拍序 #${escapeHtml(topBeat.order ?? 1)}</span>
+      </div>
+      <h2 class="overview-hero-title">${escapeHtml(topBeat.title)}</h2>
+      <p class="overview-hero-summary">${escapeHtml(topBeat.goalConflictOutcome || topBeat.infoGapShift || '已有章节节拍，尚未在「卷章剧情台」展开部卷章结构。')}</p>
+      <div class="overview-hero-actions">
+        <button type="button" class="btn btn-primary" data-open-plot-overview>进入卷章剧情台 →</button>
+        <button type="button" class="btn btn-sm" data-open-card="beat:${escapeHtml(topBeat.id)}">查看节拍卡</button>
+      </div>
+    `;
+    heroHookTitle = '悬念与钩子';
+    heroHookText = String(topBeat.hookAndExpectation || '').trim() || unresolvedClues[0]?.surfaceVsTruth || '可在双轨排章板或卷章剧情台记录章节悬念。';
+    heroHookAction = `<button type="button" class="text-link-btn" data-jump-view="beats">打开双轨排章板 →</button>`;
+  } else {
+    heroCenterHtml = `
+      <div class="overview-hero-kicker">
+        <span class="overview-eyebrow">正在编排</span>
+        <span class="overview-hero-crumb">共 ${totalCards} 张设定卡 · 尚未立卷分章</span>
+      </div>
+      <h2 class="overview-hero-title">设定已初具规模，进入卷章剧情台铺排章节</h2>
+      <p class="overview-hero-summary">将人物、地点、道具与伏笔装入「部 › 卷 › 章」场景槽中，随时推演每一幕的冲突与转折。</p>
+      <div class="overview-hero-actions">
+        <button type="button" class="btn btn-primary" data-open-plot-overview>打开卷章剧情台 →</button>
+        <button type="button" class="btn btn-sm" data-jump-view="graph">查看关系图谱</button>
+      </div>
+    `;
+    heroHookTitle = '待收伏笔';
+    heroHookText = unresolvedClues[0]?.surfaceVsTruth || unresolvedClues[0]?.title || '记录的跨章节伏笔与悬念会呈现在这里，提示下一章承接。';
+    heroHookAction = `<button type="button" class="text-link-btn" data-jump-view="radar">打开伏笔雷达 →</button>`;
+  }
 
   container.innerHTML = `
-    <header class="page-header">
+    <header class="page-header overview-compact-header">
       <div class="page-title-block">
         <div class="page-title-row">
-          <h1 class="page-title">${escapeHtml(projectTitle)} · 总览</h1>
-          <span class="page-count tabular-nums">共 ${totalCards} 张卡片</span>
+          <h1 class="page-title">${escapeHtml(projectTitle)} · 创作案头</h1>
+          <span class="page-count tabular-nums">共 ${totalCards} 张 · ${edgeCount} 关联</span>
           ${
             state.demoMode
               ? '<span class="pill-tag">示例数据</span><button type="button" class="text-link-btn" id="ov-exit-demo">切回纯净空库</button>'
               : ''
           }
         </div>
-        <p class="page-desc">
-          全局设定盘点、架构缺口排查与结构视图快速入口。
-        </p>
       </div>
       <div class="header-actions">
         <div class="overview-quick-add">
@@ -596,132 +627,81 @@ export function renderOverviewView(container, state, actions) {
       </div>
     </header>
 
-    ${recentSlipsHtml}
-
-    <section class="overview-progress-card" aria-label="定稿成熟度分布">
-      <div class="overview-progress-head">
-        <span class="overview-progress-title">设定定稿成熟度</span>
-        <span class="overview-progress-legend tabular-nums">
-          <span><i class="legend-dot is-locked"></i>已锁定 ${maturityStats.locked}</span>
-          <span><i class="legend-dot is-draft"></i>暂定草案 ${maturityStats.draft}</span>
-          <span><i class="legend-dot is-pending"></i>孵化 / 待拍板 ${maturityStats.pending}</span>
-          ${maturityStats.archived > 0 ? `<span><i class="legend-dot is-archived"></i>已归档 ${maturityStats.archived}</span>` : ''}
-        </span>
+    <section class="overview-editorial-hero" aria-label="创作案头主视觉">
+      <div class="overview-hero-cover-col">
+        ${coverHtml}
       </div>
-      <div class="overview-progress-bar" role="img" aria-label="已锁定 ${maturityStats.locked}，暂定草案 ${maturityStats.draft}，待定 ${maturityStats.pending}">
-        <span class="bar-seg is-locked" style="width:${pct(maturityStats.locked)}%"></span>
-        <span class="bar-seg is-draft" style="width:${pct(maturityStats.draft)}%"></span>
-        <span class="bar-seg is-pending" style="width:${pct(maturityStats.pending)}%"></span>
-        <span class="bar-seg is-archived" style="width:${pct(maturityStats.archived)}%"></span>
+      <div class="overview-hero-main">
+        ${heroCenterHtml}
+      </div>
+      <aside class="overview-hero-hook" aria-label="${escapeHtml(heroHookTitle)}">
+        <div class="overview-hook-label">${escapeHtml(heroHookTitle)}</div>
+        <p class="overview-hook-text">${escapeHtml(heroHookText)}</p>
+        ${heroHookAction ? `<div class="overview-hook-foot">${heroHookAction}</div>` : ''}
+      </aside>
+    </section>
+
+    <section class="overview-desk-split" aria-label="最近编辑与待处理">
+      <div class="overview-desk-col">
+        <div class="overview-block-head">
+          <h2 class="section-heading">今日案头 · 最近编辑便签</h2>
+          <span class="overview-head-note">点开直接续写</span>
+        </div>
+        ${recentSlipsHtml}
+      </div>
+
+      <div class="overview-desk-col">
+        <div class="overview-block-head">
+          <h2 class="section-heading">待处理事项</h2>
+          <button type="button" class="text-link-btn" data-jump-view="radar">伏笔雷达 →</button>
+        </div>
+        ${todoHtml}
       </div>
     </section>
 
-    <section class="overview-block" aria-label="七类档案盘点">
+    <section class="overview-archive-strip" aria-label="设定档案与定稿进度">
+      <div class="overview-archive-head">
+        <div class="overview-block-head">
+          <h2 class="section-heading">设定档案</h2>
+          <span class="overview-progress-legend tabular-nums">
+            <span><i class="legend-dot is-locked"></i>已锁定 ${maturityStats.locked}</span>
+            <span><i class="legend-dot is-draft"></i>草案 ${maturityStats.draft}</span>
+            <span><i class="legend-dot is-pending"></i>待定 ${maturityStats.pending}</span>
+            ${maturityStats.archived > 0 ? `<span><i class="legend-dot is-archived"></i>已归档 ${maturityStats.archived}</span>` : ''}
+          </span>
+        </div>
+        <div class="overview-progress-bar is-slim" role="img" aria-label="已锁定 ${maturityStats.locked}，暂定草案 ${maturityStats.draft}，待定 ${maturityStats.pending}">
+          <span class="bar-seg is-locked" style="width:${pct(maturityStats.locked)}%"></span>
+          <span class="bar-seg is-draft" style="width:${pct(maturityStats.draft)}%"></span>
+          <span class="bar-seg is-pending" style="width:${pct(maturityStats.pending)}%"></span>
+          <span class="bar-seg is-archived" style="width:${pct(maturityStats.archived)}%"></span>
+        </div>
+      </div>
+
       <div class="overview-deck-grid">
         ${deckTilesHtml}
       </div>
+
+      <div class="overview-view-bar" aria-label="结构视图与工具">
+        <div class="overview-view-links">
+          <button type="button" class="overview-view-pill" data-jump-view="beats">双轨排章板 <span class="tabular-nums">${sortedBeats.length}</span></button>
+          <button type="button" class="overview-view-pill" data-jump-view="matrix">势力×阵营矩阵 <span class="tabular-nums">${camps.length}·${facs.length}</span></button>
+          <button type="button" class="overview-view-pill" data-jump-view="graph">关系图谱 <span class="tabular-nums">${edgeCount}</span></button>
+          <button type="button" class="overview-view-pill" data-jump-view="radar">伏笔账本 <span class="tabular-nums">${activeClueCount}</span></button>
+        </div>
+        <div class="overview-foot-inline">
+          <button type="button" class="text-link-btn" id="ov-open-settings">词典与避讳 (${tabooWords.length})</button>
+          <button type="button" class="text-link-btn" id="ov-open-projects">管理项目</button>
+          <button type="button" class="text-link-btn" id="ov-open-sync-secondary">同步清单</button>
+        </div>
+      </div>
     </section>
-
-    <div class="overview-columns">
-      <div class="overview-col">
-        <section class="overview-section">
-          <div class="overview-section-head">
-            <h2 class="section-heading">架构诊断与待处理</h2>
-            <button type="button" class="text-link-btn" data-jump-view="radar">伏笔雷达 →</button>
-          </div>
-          ${diagnosticsBodyHtml}
-        </section>
-
-        <section class="overview-section">
-          <div class="overview-section-head">
-            <h2 class="section-heading">章节与节拍时间线</h2>
-            <button type="button" class="text-link-btn" data-jump-view="beats">双轨排章板 →</button>
-          </div>
-          ${timelineHtml}
-        </section>
-      </div>
-
-      <div class="overview-col">
-        <section class="overview-section">
-          <div class="overview-section-head">
-            <h2 class="section-heading">阵营与势力版图</h2>
-            <button type="button" class="text-link-btn" data-jump-view="matrix">阵营矩阵 →</button>
-          </div>
-          ${campsHtml}
-        </section>
-
-        <section class="overview-section">
-          <div class="overview-section-head">
-            <h2 class="section-heading">结构视图入口</h2>
-          </div>
-          <div class="overview-list">
-            <button type="button" class="overview-row" data-jump-view="beats">
-              <span class="overview-row-main">
-                <strong>双轨排章板</strong>
-                <span class="overview-row-sub">拖曳调整叙述拍序与时间锚点</span>
-              </span>
-              <span class="overview-row-meta tabular-nums">${sortedBeats.length} 节拍</span>
-            </button>
-            <button type="button" class="overview-row" data-jump-view="matrix">
-              <span class="overview-row-main">
-                <strong>势力×阵营矩阵</strong>
-                <span class="overview-row-sub">按阵营分列审视势力与潜伏暗桩</span>
-              </span>
-              <span class="overview-row-meta tabular-nums">${camps.length} 阵营 · ${facs.length} 势力</span>
-            </button>
-            <button type="button" class="overview-row" data-jump-view="graph">
-              <span class="overview-row-main">
-                <strong>分层关系图谱</strong>
-                <span class="overview-row-sub">权力与人物 / 舞台 / 伏笔 / 单卡透视</span>
-              </span>
-              <span class="overview-row-meta tabular-nums">${totalCards} 节点 · ${edgeCount} 条关联</span>
-            </button>
-            <button type="button" class="overview-row" data-jump-view="radar">
-              <span class="overview-row-main">
-                <strong>伏笔雷达</strong>
-                <span class="overview-row-sub">按闭环状态梳理埋设与回收节点</span>
-              </span>
-              <span class="overview-row-meta tabular-nums">${activeClueCount} 待闭环</span>
-            </button>
-          </div>
-        </section>
-
-        <section class="overview-section">
-          <div class="overview-section-head">
-            <h2 class="section-heading">词典与同步状态</h2>
-          </div>
-          <dl class="meta-list">
-            <div class="meta-row">
-              <dt>世界 / 界域词条</dt>
-              <dd class="tabular-nums">${(state.dictionary?.realms || []).length} 个</dd>
-            </div>
-            <div class="meta-row">
-              <dt>分卷设定</dt>
-              <dd class="tabular-nums">${(state.dictionary?.volumes || []).length} 卷</dd>
-            </div>
-            <div class="meta-row">
-              <dt>避讳检测词库</dt>
-              <dd class="tabular-nums">${tabooWords.length} 条</dd>
-            </div>
-            <div class="meta-row">
-              <dt>待同步草稿变更</dt>
-              <dd class="tabular-nums">${diff.totalChanges > 0 ? `${diff.totalChanges} 项` : '与基线一致'}</dd>
-            </div>
-          </dl>
-          <div class="overview-foot-links">
-            <button type="button" class="btn btn-sm" id="ov-open-settings">管理词典与规则</button>
-            <button type="button" class="btn btn-sm" id="ov-open-sync-secondary">查看同步清单</button>
-            <button type="button" class="btn btn-sm" id="ov-open-projects">切换 / 管理项目</button>
-          </div>
-        </section>
-      </div>
-    </div>
   `;
 
-  bindOverviewEvents(container, actions);
+  bindOverviewEvents(container, actions, activeProject);
 }
 
-function bindOverviewEvents(container, actions) {
+function bindOverviewEvents(container, actions, activeProject = null) {
   container.querySelectorAll('[data-open-deck]').forEach((btn) => {
     btn.addEventListener('click', () => actions.setDeck(btn.dataset.openDeck));
   });
@@ -748,7 +728,26 @@ function bindOverviewEvents(container, actions) {
     });
   });
 
+  container.querySelectorAll('[data-open-plot-chapter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chId = btn.dataset.openPlotChapter;
+      if (chId && actions.openPlotChapter) actions.openPlotChapter(chId);
+    });
+  });
+
+  container.querySelectorAll('[data-open-plot-overview]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (actions.openPlotScope) actions.openPlotScope('overview', '');
+    });
+  });
+
+  document.getElementById('ov-edit-cover')?.addEventListener('click', () => {
+    if (activeProject?.id && actions.openEditProjectModal) {
+      actions.openEditProjectModal(activeProject.id);
+    }
+  });
   document.getElementById('ov-empty-create-char')?.addEventListener('click', () => actions.createCard('char'));
+  document.getElementById('ov-empty-create-char-hero')?.addEventListener('click', () => actions.createCard('char'));
   document.getElementById('ov-enter-demo')?.addEventListener('click', () => actions.enterDemo());
   document.getElementById('ov-exit-demo')?.addEventListener('click', () => actions.exitDemo());
   document.getElementById('ov-open-projects')?.addEventListener('click', () => actions.setView?.('projects'));

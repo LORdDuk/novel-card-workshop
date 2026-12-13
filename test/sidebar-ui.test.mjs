@@ -424,7 +424,7 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(detailJs, /登场卷章/);
 
     const swJs = readText('public/sw.js');
-    assert.match(swJs, /CACHE_VERSION = '2\.8\.0'/);
+    assert.match(swJs, /CACHE_VERSION = '2\.9\.0'/);
     assert.match(swJs, /'\.\/js\/core\/outline\.js'/);
     assert.match(swJs, /'\.\/js\/core\/outline-persist\.js'/);
     assert.match(swJs, /'\.\/js\/views\/plot-studio\.js'/);
@@ -437,5 +437,43 @@ describe('sidebar brand lockup, project hub & collapsible sections', () => {
     assert.match(css, /\.plot-stage-wide/);
     assert.match(css, /\.plot-studio-grid/);
     assert.match(css, /\.plot-peek-drawer/);
+  });
+
+  it('ships v2.9.0 editorial art direction: implicit sidebar, editorial desk hero, portrait seals & focus mode', () => {
+    const html = readText('public/index.html');
+    assert.match(html, /id="save-seal-flash"[^>]*>已落笔</);
+
+    const css = readText('public/styles/workshop.css');
+    assert.match(css, /\.sidebar-section-meta\s*\{[^}]*display:\s*none;/);
+    assert.match(css, /\.sidebar-section-right\s*\{[^}]*display:\s*none;/);
+    assert.match(css, /\.sidebar-section-toggle\[aria-expanded='true'\]\s+\.sidebar-section-meta/);
+    assert.match(css, /\.overview-editorial-hero/);
+    assert.match(css, /\.overview-book-cover/);
+    assert.match(css, /\.gallery-portrait-seal/);
+    assert.match(css, /aspect-ratio:\s*3\s*\/\s*4/);
+    assert.match(css, /aspect-ratio:\s*16\s*\/\s*10/);
+    assert.match(css, /html\[data-plot-focus='true'\]\s+\.plot-focus-bar/);
+    assert.match(css, /\.save-seal-flash\.is-visible/);
+
+    const overviewJs = readText('public/js/views/overview.js');
+    assert.match(overviewJs, /class="overview-editorial-hero/);
+    assert.match(overviewJs, /overview-book-cover/);
+    assert.match(overviewJs, /data-open-plot-chapter=/);
+    assert.match(overviewJs, /今日案头 · 最近编辑便签/);
+    assert.match(overviewJs, /class="recent-slip-card"/);
+
+    const galleryJs = readText('public/js/views/gallery.js');
+    assert.match(galleryJs, /const DECK_STAMPS =/);
+    assert.match(galleryJs, /gallery-portrait-seal/);
+    assert.match(galleryJs, /gallery-card-thumb is-landscape/);
+
+    const plotJs = readText('public/js/views/plot-studio.js');
+    assert.match(plotJs, /data-plot-toggle-focus/);
+    assert.match(plotJs, /专注编排/);
+
+    const appJs = readText('public/js/app.js');
+    assert.match(appJs, /focusMode:\s*false/);
+    assert.match(appJs, /dataset\.plotFocus\s*=\s*'true'/);
+    assert.match(appJs, /triggerSaveSealFlash\(/);
   });
 });

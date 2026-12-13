@@ -76,7 +76,7 @@ export function renderRadarView(container, state, actions) {
               </div>
               ${
                 clue.surfaceVsTruth
-                  ? `<p class="page-desc" style="font-size:13.5px;">${escapeHtml(clue.surfaceVsTruth)}</p>`
+                  ? `<p class="radar-row-desc">${escapeHtml(clue.surfaceVsTruth)}</p>`
                   : ''
               }
               ${
@@ -86,7 +86,7 @@ export function renderRadarView(container, state, actions) {
               }
             </div>
             <div class="radar-row-side">
-              ${missingPayoff ? '<span class="warn-text">未绑定回收节拍</span>' : ''}
+              ${missingPayoff ? '<span class="warn-text">▲ 未绑定回收节拍</span>' : ''}
               <button type="button" class="btn btn-sm" data-open-type="clue" data-open-id="${escapeHtml(clue.id)}">查看详情</button>
             </div>
           </li>

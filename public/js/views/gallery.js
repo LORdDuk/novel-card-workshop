@@ -11,6 +11,16 @@ import {
 } from '../utils/dom.js';
 import { mediaUrl } from '../utils/media.js';
 
+const DECK_STAMPS = {
+  char: '人',
+  camp: '阵',
+  fac: '势',
+  loc: '地',
+  rule: '器',
+  beat: '节',
+  clue: '伏'
+};
+
 function cardMatchesFilters(card, typeKey, filters, cardIndex) {
   if (filters.maturity) {
     if (typeKey === 'clue') {
@@ -144,11 +154,21 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
   const summary = getCardSummaryText(typeDef.key, card);
   const { meta, rightText, hasPrivate } = getCardFooterMeta(typeDef.key, card, cardIndex, allClues);
   const hasCover = Boolean(card.coverMediaId);
-  const thumbClass = typeDef.key === 'char' ? 'gallery-card-thumb is-portrait' : 'gallery-card-thumb';
+  const isChar = typeDef.key === 'char';
+  const deckStamp = DECK_STAMPS[typeDef.key] || '卡';
+  const titleText = String(card.title || '').trim() || '未命名';
+  const firstGlyph = Array.from(titleText.replace(/^[《「【（(]/, ''))[0] || deckStamp;
+  const thumbClass = isChar ? 'gallery-card-thumb is-portrait' : 'gallery-card-thumb is-landscape';
+
+  const mediaHtml = hasCover
+    ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" decoding="async" />`
+    : isChar
+      ? `<div class="gallery-portrait-seal" aria-hidden="true"><span class="gallery-portrait-seal-char">${escapeHtml(firstGlyph)}</span><span class="gallery-portrait-seal-tag">${escapeHtml(card.role || '人物')}</span></div>`
+      : '';
 
   return `
     <article
-      class="gallery-card${hasCover ? ' has-media' : ''}"
+      class="gallery-card${hasCover ? ' has-media' : ''}${isChar && !hasCover ? ' has-seal-portrait' : ''}"
       data-deck="${escapeHtml(typeDef.key)}"
       tabindex="0"
       role="button"
@@ -157,15 +177,14 @@ function renderSingleCard(typeDef, card, cardIndex, showPrivate, allClues) {
       aria-label="打开卡片 ${escapeHtml(card.title || '(未命名)')}"
     >
       <div class="gallery-card-top">
-        <span class="gallery-card-identity">${escapeHtml(topIdentity)}</span>
+        <span class="gallery-card-top-left">
+          <span class="gallery-deck-stamp" aria-hidden="true">${escapeHtml(deckStamp)}</span>
+          <span class="gallery-card-identity">${escapeHtml(topIdentity)}</span>
+        </span>
         ${statusHtml}
       </div>
       <div class="gallery-card-body">
-        ${
-          hasCover
-            ? `<img class="${thumbClass}" src="${escapeHtml(mediaUrl(card.coverMediaId))}" alt="" loading="lazy" decoding="async" />`
-            : ''
-        }
+        ${mediaHtml}
         <div class="gallery-card-text">
           <h2 class="gallery-card-title" title="${escapeHtml(card.title || '(未命名)')}">${escapeHtml(card.title || '(未命名)')}</h2>
           <p class="gallery-card-summary">${escapeHtml(summary)}</p>
